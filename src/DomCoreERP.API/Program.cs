@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 
 using DomCoreERP.API.ExtensionsMethod;
+using DomCoreERP.API.MiddleWares;
 using DomCoreERP.Core.Config;
 using DomCoreERP.Core.Entities.Email;
 
@@ -18,26 +19,28 @@ public class Program
     {
         var builder = WebApplication.CreateBuilder(args);
         
+        builder.Services.Configure<SeedSettings>(builder.Configuration.GetSection("Seed"));
+        builder.Services.Configure<JwtSettings>(builder.Configuration.GetSection("JWT"));
+        
+        builder.Host.UseSerilog((context, configuration) =>
+            configuration.ReadFrom.Configuration(context.Configuration));
+        
+        builder.Services.AddApplicationServices(
+            builder.Configuration.GetConnectionString("DefaultConnection"));
+
+
+        builder.Services.AddJwtServices();
+        
+        
         builder.Services.AddControllers().AddJsonOptions(options =>
         {
             // Add the converter to use string names for all enums
             options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
         });
         
-        builder.Services.AddControllers();
         builder.Services.AddSwaggerGen();
-        builder.Services.AddOpenApi();
-
-        builder.Services.AddApplicationServices(
-            builder.Configuration.GetConnectionString("DefaultConnection"));
-        
-        builder.Services.AddJWTServices(builder.Configuration["JWT:SecretKey"],
-            builder.Configuration["JWT:IssuerIP"]);
-        
-        
         builder.Services.AddSwaggerAdvanced("DOM-ERP-API");
         
-        builder.Services.Configure<SeedSettings>(builder.Configuration.GetSection("Seed"));
         
         builder.Services.AddCors(options =>
         {
@@ -49,28 +52,8 @@ public class Program
                 options.AllowCredentials(); // for SignalR
             });
         });
-        
-        // builder.Services.AddHangfire(config => config
-        //     .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
-        //     .UseSimpleAssemblyNameTypeSerializer()
-        //     .UseRecommendedSerializerSettings()
-        //     .UseSqlServerStorage(builder.
-        //         Configuration.GetConnectionString("DefaultConnection")));
-        /*
-         *"This configures Hangfire to store jobs in SQL Server so they persist after restarts.
-         * The Serializer settings ensure that my C# objects are converted to JSON and back correctly,
-         * even if I update my application version."
-         */
 
-        //builder.Services.AddHangfireServer();  
-        
-        builder.Services.Configure<EmailSettings>(
-            builder.Configuration.GetSection("EmailSettings")
-        ); // go get the values from app settings.json
-
-
-        builder.Host.UseSerilog((context, configuration) =>
-            configuration.ReadFrom.Configuration(context.Configuration));
+      
         
         builder.Services.AddRateLimiter(options =>
         {
@@ -110,9 +93,6 @@ public class Program
             });
             
         });
-
-      //  builder.Services.AddSignalR(); // for Real-Time Application
-        
         
         
         var app = builder.Build();
@@ -128,24 +108,16 @@ public class Program
             app.MapOpenApi();
         }
         
-        app.UseCors("My  Policy");
+        app.UseCors("My Policy");
         app.UseStaticFiles();
 
         app.UseRateLimiter();
         
         app.UseStatusCodePagesWithReExecute("/error/{0}");
-
-      //  app.UseSerilogRequestLogging();
         
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapControllers();
-        
-       // app.UseHangfireDashboard("/hangfire");
-        
-      //  app.MapHub<ChatHub>("/hubs/chat");
-
-       // app.AddingrecurringJobs();
         
         await app.RunAsync();
     }

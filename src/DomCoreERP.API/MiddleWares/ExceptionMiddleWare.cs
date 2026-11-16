@@ -1,5 +1,7 @@
 using System.Text.Json;
+using DomCoreERP.Core.Exception;
 
+namespace DomCoreERP.API.MiddleWares;
 
 public class ExceptionMiddleWare
 {
@@ -7,30 +9,50 @@ public class ExceptionMiddleWare
     private readonly ILogger<ExceptionMiddleWare> _logger;
     private readonly IHostEnvironment _environment;
 
-    public ExceptionMiddleWare(RequestDelegate next, ILogger<ExceptionMiddleWare> logger, IHostEnvironment environment, IConfiguration configuration)
+    public ExceptionMiddleWare(
+        RequestDelegate next,
+        ILogger<ExceptionMiddleWare> logger,
+        IHostEnvironment environment)
     {
         _next = next;
         _logger = logger;
         _environment = environment;
     }
+
     public async Task InvokeAsync(HttpContext context)
     {
         try
         {
-            await _next.Invoke(context);
+            await _next(context);
+        }
+        catch (ApiException ex)
+        {
+            _logger.LogWarning(ex, "Business exception: {Message}", ex.Message);
+
+            // Only write if nothing has been written yet
+            if (context.Response.HasStarted) throw;
+
+            context.Response.ContentType = "application/json";
+            context.Response.StatusCode = ex.StatusCode;
+
+            var response = new ApiExceptionResponse(ex.StatusCode, ex.Message);
+            var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            await context.Response.WriteAsync(JsonSerializer.Serialize(response, options));
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, ex.Message);
+            _logger.LogError(ex, "Unhandled exception: {Message}", ex.Message);
+
+            if (context.Response.HasStarted) throw;
+
             context.Response.ContentType = "application/json";
-            context.Response.StatusCode = 500; // Internal Server Error
+            context.Response.StatusCode = 500;
+
             var response = _environment.IsDevelopment()
-                ? new ApiExceptionResponse(500, ex.Message, ex.StackTrace?.ToString())
+                ? new ApiExceptionResponse(500, "An unexpected error occurred.", ex.StackTrace)
                 : new ApiExceptionResponse(500);
-                
             var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-            var json = JsonSerializer.Serialize(response, options);
-            await context.Response.WriteAsync(json);
+            await context.Response.WriteAsync(JsonSerializer.Serialize(response, options));
         }
     }
 }

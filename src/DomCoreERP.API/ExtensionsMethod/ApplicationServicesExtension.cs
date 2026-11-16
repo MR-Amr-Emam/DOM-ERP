@@ -1,8 +1,10 @@
 using DomCoreERP.Core;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Repositories;
+using DomCoreERP.Core.Services;
 using DomCoreERP.Repository;
 using DomCoreERP.Repository.DataSeeding;
+using DomCoreERP.Service;
 
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -39,8 +41,14 @@ public static class ApplicationServicesExtension
         // Services :
         services.AddAutoMapper(typeof(MappingProfile));
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<ITokenService, TokenService>();  
+        services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
         
         #region Validation Error 
+        //before the request comes to controller , check the dto is valid or not , first in pipeline
+        // second is the Authorize filter 
+        // third is the custom exception middleware
         services.Configure<ApiBehaviorOptions>(options =>
         {
             options.InvalidModelStateResponseFactory = (context) =>
