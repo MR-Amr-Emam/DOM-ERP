@@ -1,0 +1,212 @@
+using DomCoreERP.Core;
+using DomCoreERP.Core.DTOS.Accounts;
+using DomCoreERP.Core.Entities;
+using DomCoreERP.Core.Enums;
+using DomCoreERP.Core.Exception;
+using DomCoreERP.Core.Services;
+using Microsoft.AspNetCore.Identity;
+
+namespace DomCoreERP.Service;
+
+public class AuthService : IAuthService
+{
+    private readonly UserManager<User> _userManager;
+    private readonly ITokenService _tokenService;
+    private readonly IUnitOfWork _uow;
+    private readonly ICurrentUserService _currentUser;
+
+    public AuthService(
+        UserManager<User> userManager,
+        ITokenService tokenService,
+        IUnitOfWork uow,
+        ICurrentUserService currentUser)
+    {
+        _userManager = userManager;
+        _tokenService = tokenService;
+        _uow = uow;
+        _currentUser = currentUser;
+    }
+
+    public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
+    {
+        var user = await _userManager.FindByEmailAsync(dto.Email);
+        if (user is null || !user.IsActive)
+            throw new UnauthorizedException("Invalid email or password.");
+
+        if (!await _userManager.CheckPasswordAsync(user, dto.Password))
+            throw new UnauthorizedException("Invalid email or password.");
+
+        // Reject login if user's company is inactive
+        if (user.CompanyId.HasValue)
+        {
+            var company = await _uow.Repository<Company>().GetByIdAsync(user.CompanyId.Value);
+            if (company is null || company.Status != CompanyStatus.Active)
+                throw new UnauthorizedException("Company is inactive.");
+        }
+
+        var roles = await _userManager.GetRolesAsync(user);
+
+        var access = _tokenService.GenerateAccessToken(user, roles);
+        var refresh = _tokenService.GenerateRefreshToken(user.Id);
+
+        _uow.Repository<RefreshToken>().Add(refresh);
+
+        // Tracked entity — SaveChanges will pick up this update
+        user.LastLoginAt = DateTime.UtcNow;
+
+        await _uow.CompleteAsync();
+
+        return new AuthResponseDto
+        {
+            AccessToken = access.Token,
+            RefreshToken = refresh.Token,
+            AccessTokenExpiresAt = access.ExpiresAt,
+            User = await BuildProfileAsync(user, roles),
+        };
+    }
+
+   public async Task<AuthResponseDto> RefreshAsync(string refreshToken)
+{
+    var token = await _uow.Repository<RefreshToken>().GetEntityByConditionAsync(
+        r => r.Token == refreshToken,
+        includes: r => r.User);
+
+    // ── 1. Unknown token — don't reveal whether it ever existed ──
+    if (token is null)
+        throw new UnauthorizedException("Invalid or expired refresh token.");
+
+    // ── 2. Revoked token — decide WHY it was revoked ──
+    if (token.RevokedAt is not null)
+    {
+        // Only "rotated on refresh" means theft: the legitimate client
+        // should never re-present a token that was already exchanged.
+        if (token.RevokedReason == "Rotated on refresh")
+        {
+            // Possible theft — revoke everything still alive for this user
+            var live = await _uow.Repository<RefreshToken>().GetAllByConditionAsync(
+                criteria:r => r.UserId == token.UserId && r.RevokedAt == null);
+
+            foreach (var t in live)
+            {
+                t.RevokedAt = DateTime.UtcNow;
+                t.RevokedReason = "Token reuse detected — possible theft";
+                _uow.Repository<RefreshToken>().Update(t);
+            }
+
+            await _uow.CompleteAsync();
+            throw new UnauthorizedException(
+                "Session revoked for security reasons. Please log in again.");
+        }
+
+        // Other revocations (logout, password change, deactivation, theft already handled)
+        // → just 401. No chain-kill; there's nothing to kill that we didn't already kill.
+        throw new UnauthorizedException("Invalid or expired refresh token.");
+    }
+
+    // ── 3. Expired token ──
+    if (token.IsExpired)
+        throw new UnauthorizedException("Refresh token expired. Please log in again.");
+
+    // ── 4. User deactivated (belt + suspenders; deactivation also revokes tokens) ──
+    if (!token.User.IsActive)
+        throw new UnauthorizedException("User is inactive.");
+
+    // ── 5. Rotation ──
+    var newRefresh = _tokenService.GenerateRefreshToken(token.UserId);
+    token.RevokedAt = DateTime.UtcNow;
+    token.ReplacedByToken = newRefresh.Token;
+    token.RevokedReason = "Rotated on refresh";
+
+    _uow.Repository<RefreshToken>().Add(newRefresh);
+    _uow.Repository<RefreshToken>().Update(token);
+
+    var roles = await _userManager.GetRolesAsync(token.User);
+    var access = _tokenService.GenerateAccessToken(token.User, roles);
+
+    await _uow.CompleteAsync();
+
+    return new AuthResponseDto
+    {
+        AccessToken = access.Token,
+        RefreshToken = newRefresh.Token,
+        AccessTokenExpiresAt = access.ExpiresAt,
+        User = await BuildProfileAsync(token.User, roles),
+    };
+}
+
+    public async Task LogoutAsync(string refreshToken)
+    {
+        var token = await _uow.Repository<RefreshToken>().GetEntityByConditionAsync(
+            r => r.Token == refreshToken);
+
+        if (token is null || token.RevokedAt is not null)
+            return;   // idempotent — already revoked/unknown is OK
+
+        token.RevokedAt = DateTime.UtcNow;
+        token.RevokedReason = "Logout";
+        _uow.Repository<RefreshToken>().Update(token);
+
+        await _uow.CompleteAsync();
+    }
+
+    public async Task<UserProfileDto> GetCurrentUserAsync()
+    {
+        if (_currentUser.UserId is null)
+            throw new UnauthorizedException("Not authenticated.");
+
+        var user = await _userManager.FindByIdAsync(_currentUser.UserId.Value.ToString());
+        if (user is null)
+            throw new UnauthorizedException("User not found.");
+
+        var roles = await _userManager.GetRolesAsync(user);
+        return await BuildProfileAsync(user, roles);
+    }
+
+    private async Task<UserProfileDto> BuildProfileAsync(User user, IList<string> roles)
+    {
+        string? companyName = null;
+        if (user.CompanyId.HasValue)
+        {
+            var company = await _uow.Repository<Company>().GetByIdAsync(user.CompanyId.Value, asNoTracking: true);
+            companyName = company?.Name;
+        }
+
+        return new UserProfileDto
+        {
+            Id = user.Id,
+            Email = user.Email!,
+            FullName = user.FullName,
+            PhoneNumber = user.PhoneNumber,
+            Role = roles.FirstOrDefault() ?? string.Empty,
+            CompanyId = user.CompanyId,
+            CompanyName = companyName,
+            IsActive = user.IsActive,
+            LastLoginAt = user.LastLoginAt,
+        };
+    }
+    public async Task ChangePasswordAsync(ChangePasswordDto dto)
+    {
+        if (_currentUser.UserId is null)
+            throw new UnauthorizedException("Not authenticated.");
+
+        var user = await _userManager.FindByIdAsync(_currentUser.UserId.Value.ToString());
+        if (user is null)
+            throw new UnauthorizedException("User not found.");
+
+        var result = await _userManager.ChangePasswordAsync(user, dto.OldPassword, dto.NewPassword);
+        if (!result.Succeeded)
+            throw new ApiException(string.Join("; ", result.Errors.Select(e => e.Description)), 400);
+
+        // Best practice: revoke all refresh tokens — user must re-login
+        var tokens = await _uow.Repository<RefreshToken>().GetAllByConditionAsync(
+            criteria: r => r.UserId == user.Id && r.RevokedAt == null);
+
+        foreach (var t in tokens)
+        {
+            t.RevokedAt = DateTime.UtcNow;
+            t.RevokedReason = "Password changed";
+            _uow.Repository<RefreshToken>().Update(t);
+        }
+        await _uow.CompleteAsync();
+    }
+}
