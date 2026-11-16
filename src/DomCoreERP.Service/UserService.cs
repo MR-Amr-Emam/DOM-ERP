@@ -1,0 +1,273 @@
+using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
+using DomCoreERP.Core.DTOS.Users;
+using DomCoreERP.Core.Entities;
+using DomCoreERP.Core.Exception;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Core.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace DomCoreERP.Service;
+
+public class UserService : IUserService
+{
+    private readonly UserManager<User> _userManager;
+    private readonly IUnitOfWork _uow;
+    private readonly ICurrentUserService _currentUser;
+
+    public UserService(UserManager<User> userManager, IUnitOfWork uow, ICurrentUserService currentUser)
+    {
+        _userManager = userManager;
+        _uow = uow;
+        _currentUser = currentUser;
+    }
+
+    public async Task<PagedResult<UserListItemDto>> GetPagedAsync(UserFilterDto filter, PaginationArg pagination)
+    {
+        // Repository respects the tenant query filter:
+        //   SA   → all users (or one company if X-Company-Id header set)
+        //   Adm  → only their company
+        //   Emp  → only their company (they can't manage, controller enforces that)
+       var query = _uow.Context.Set<User>().AsNoTracking();
+
+        // ── Role filter (join through UserRoles) ──
+        if (!string.IsNullOrWhiteSpace(filter.Role))
+        {
+            var normalizedRole = filter.Role.ToUpperInvariant();
+            var roleId = await _uow.Context.Set<IdentityRole<Guid>>()
+                .Where(r => r.NormalizedName == normalizedRole)
+                .Select(r => r.Id)
+                .FirstOrDefaultAsync();
+
+            if (roleId == Guid.Empty)
+                return PagedResult<UserListItemDto>.Empty(pagination.PageIndex, pagination.PageSize);
+
+            query = query.Where(u => _uow.Context.Set<IdentityUserRole<Guid>>()
+                .Any(ur => ur.UserId == u.Id && ur.RoleId == roleId));
+        }
+
+        // ── Search filter ──
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var s = filter.Search.Trim();
+            query = query.Where(u => u.FullName.Contains(s) || u.Email!.Contains(s));
+        }
+
+        // ── Active filter ──
+        if (filter.IsActive.HasValue)
+            query = query.Where(u => u.IsActive == filter.IsActive.Value);
+
+        // ── Count AFTER all filters, BEFORE pagination ──
+        var totalCount = await query.CountAsync();
+
+        // ── Page of users with role projected via correlated subquery ──
+        var userRoles = _uow.Context.Set<IdentityUserRole<Guid>>();
+        var roles = _uow.Context.Set<IdentityRole<Guid>>();
+        
+        var items = await query
+            .OrderBy(u => u.FullName)
+            .Skip((pagination.PageIndex - 1) * pagination.PageSize)
+            .Take(pagination.PageSize)
+            .Select(u => new UserListItemDto
+            {
+                Id = u.Id,
+                FullName = u.FullName,
+                Email = u.Email!,
+                IsActive = u.IsActive,
+                LastLoginAt = u.LastLoginAt,
+                Role = userRoles.Where(ur => ur.UserId == u.Id)
+                    .Join(roles, ur => ur.RoleId, r => r.Id, (ur, r) => r.Name!)
+                    .FirstOrDefault() ?? string.Empty
+            })
+            .ToListAsync();
+
+        return new PagedResult<UserListItemDto>
+        {
+            Items = items,
+            PageIndex = pagination.PageIndex,
+            PageSize = pagination.PageSize,
+            TotalCount = totalCount,
+        };
+    }
+
+    public async Task<UserDetailDto> GetByIdAsync(Guid id)
+    {
+        var user = await _uow.Repository<User>().GetByIdAsync(id, asNoTracking: true);
+        if (user is null)
+            throw new NotFoundException("User not found.");
+
+        return await ToDetailAsync(user);
+    }
+
+    public async Task<UserDetailDto> CreateAsync(CreateUserDto dto)
+    {
+        EnsureCanManageUsers();
+
+        // Validate role hierarchy
+        string targetRole;
+        Guid? targetCompanyId;
+
+        if (_currentUser.IsSuperAdmin)
+        {
+            if (dto.Role == Roles.SuperAdmin)
+                throw new ForbiddenException("Cannot create SuperAdmin via API.");
+
+            if (dto.Role != Roles.CompanyAdmin && dto.Role != Roles.Employee)
+                throw new ApiException($"Invalid role '{dto.Role}'.", 400);
+
+            if (dto.CompanyId is null)
+                throw new ApiException("CompanyId is required when SuperAdmin creates a user.", 400);
+
+            // Confirm company exists
+            var company = await _uow.Repository<Company>().GetByIdAsync(dto.CompanyId.Value, asNoTracking: true);
+            if (company is null)
+                throw new NotFoundException("Company not found.");
+
+            targetRole = dto.Role;
+            targetCompanyId = dto.CompanyId.Value;
+        }
+        else // CompanyAdmin
+        {
+            if (dto.Role != Roles.Employee)
+                throw new ForbiddenException("CompanyAdmin can only create Employees.");
+
+            targetRole = Roles.Employee;
+            targetCompanyId = _currentUser.CompanyId!.Value;
+        }
+
+        // Email uniqueness (UserManager will also check, but explicit is clearer)
+        var existing = await _userManager.FindByEmailAsync(dto.Email);
+        if (existing is not null)
+            throw new ConflictException("Email already registered.");
+
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            UserName = dto.Email,
+            Email = dto.Email,
+            FullName = dto.FullName,
+            PhoneNumber = dto.PhoneNumber,
+            CompanyId = targetCompanyId,
+            IsActive = true,
+            EmailConfirmed = true,
+            CreatedAt = DateTime.UtcNow,
+        };
+
+        var createResult = await _userManager.CreateAsync(user, dto.Password);
+        if (!createResult.Succeeded)
+            throw new ApiException(
+                string.Join("; ", createResult.Errors.Select(e => e.Description)), 400);
+
+        var roleResult = await _userManager.AddToRoleAsync(user, targetRole);
+        if (!roleResult.Succeeded)
+            throw new ApiException(
+                string.Join("; ", roleResult.Errors.Select(e => e.Description)), 500);
+
+        return await ToDetailAsync(user);
+    }
+
+    public async Task<UserDetailDto> UpdateAsync(Guid id, UpdateUserDto dto)
+    {
+        EnsureCanManageUsers();
+
+        var user = await _uow.Repository<User>().GetByIdAsync(id);
+        if (user is null)
+            throw new NotFoundException("User not found.");
+
+        // CompanyAdmin can only edit users in their own company
+        if (!_currentUser.IsSuperAdmin && user.CompanyId != _currentUser.CompanyId)
+            throw new ForbiddenException("Cannot modify users outside your company.");
+
+        user.FullName = dto.FullName;
+        user.PhoneNumber = dto.PhoneNumber;
+
+        await _uow.CompleteAsync();
+
+        return await ToDetailAsync(user);
+    }
+
+    public async Task DeactivateAsync(Guid id)
+    {
+        EnsureCanManageUsers();
+
+        var user = await _uow.Repository<User>().GetByIdAsync(id);
+        if (user is null)
+            throw new NotFoundException("User not found.");
+
+        if (user.Id == _currentUser.UserId)
+            throw new ApiException("Cannot deactivate yourself.", 400);
+
+        if (!_currentUser.IsSuperAdmin && user.CompanyId != _currentUser.CompanyId)
+            throw new ForbiddenException("Cannot deactivate users outside your company.");
+
+        // Never allow deactivating the Super Admin (there's only one)
+        var roles = await _userManager.GetRolesAsync(user);
+        if (roles.Contains(Roles.SuperAdmin))
+            throw new ForbiddenException("Cannot deactivate the Super Admin.");
+
+        user.IsActive = false;
+
+        // Revoke all refresh tokens
+        var tokens = await _uow.Repository<RefreshToken>().GetAllByConditionAsync(
+            criteria: r => r.UserId == user.Id && r.RevokedAt == null);
+        foreach (var t in tokens)
+        {
+            t.RevokedAt = DateTime.UtcNow;
+            t.RevokedReason = "User deactivated";
+            _uow.Repository<RefreshToken>().Update(t);
+        }
+
+        await _uow.CompleteAsync();
+    }
+
+    public async Task ActivateAsync(Guid id)
+    {
+        EnsureCanManageUsers();
+
+        var user = await _uow.Repository<User>().GetByIdAsync(id);
+        if (user is null)
+            throw new NotFoundException("User not found.");
+
+        if (!_currentUser.IsSuperAdmin && user.CompanyId != _currentUser.CompanyId)
+            throw new ForbiddenException("Cannot activate users outside your company.");
+
+        user.IsActive = true;
+        await _uow.CompleteAsync();
+    }
+
+    // ─── helpers ───
+
+    private void EnsureCanManageUsers()
+    {
+        if (!_currentUser.IsSuperAdmin && _currentUser.Role != Roles.CompanyAdmin)
+            throw new ForbiddenException("You are not allowed to manage users.");
+    }
+
+    private async Task<UserDetailDto> ToDetailAsync(User user)
+    {
+        var roles = await _userManager.GetRolesAsync(user);
+        string? companyName = null;
+
+        if (user.CompanyId.HasValue)
+        {
+            var company = await _uow.Repository<Company>().GetByIdAsync(
+                user.CompanyId.Value, asNoTracking: true);
+            companyName = company?.Name;
+        }
+
+        return new UserDetailDto
+        {
+            Id = user.Id,
+            FullName = user.FullName,
+            Email = user.Email!,
+            PhoneNumber = user.PhoneNumber,
+            Role = roles.FirstOrDefault() ?? string.Empty,
+            CompanyId = user.CompanyId,
+            CompanyName = companyName,
+            IsActive = user.IsActive,
+            LastLoginAt = user.LastLoginAt,
+            CreatedAt = user.CreatedAt,
+        };
+    }
+}
