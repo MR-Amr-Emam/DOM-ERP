@@ -45,6 +45,11 @@ public static class ApplicationServicesExtension
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
         services.AddScoped<ICompanyService, CompanyService>();
+        services.AddScoped<IProductService, ProductService>();
+        services.AddScoped<ICustomerService, CustomerService>();
+        services.AddScoped<IRetryService, RetryService>();
+
+
         
         #region Validation Error 
         //before the request comes to controller , check the dto is valid or not , first in pipeline
