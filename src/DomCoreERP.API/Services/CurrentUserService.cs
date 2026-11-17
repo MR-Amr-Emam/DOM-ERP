@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using DomCoreERP.Core.Constants;
+
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 
 public class CurrentUserService : ICurrentUserService
@@ -8,7 +10,8 @@ public class CurrentUserService : ICurrentUserService
 
     public CurrentUserService(IHttpContextAccessor http) => _http = http;
 
-    private bool IsSystemContext => _http.HttpContext is null;
+    private bool IsSystemContext => _http.HttpContext is null ||
+                                    _http.HttpContext.User.Identity?.IsAuthenticated == false;
 
     public Guid? UserId =>
         Guid.TryParse(
