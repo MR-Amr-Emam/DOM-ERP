@@ -15,7 +15,7 @@ public class AllowedValuesAttribute : ValidationAttribute
         if (value is null) 
             return ValidationResult.Success; // Let [Required] handle null checks
 
-        if (value is string strValue && _allowedValues.Contains(strValue))
+        if (value is string strValue && _allowedValues.Contains(strValue.ToUpperInvariant()))
             return ValidationResult.Success;
 
         return new ValidationResult(

@@ -25,7 +25,6 @@ public class UsersController : ControllerBase
         => Ok(await _users.GetByIdAsync(id));
 
     [HttpPost]
-    [Authorize(Roles = Roles.SuperAdmin + "," + Roles.CompanyAdmin)]
     public async Task<IActionResult> Create([FromBody] CreateUserDto dto)
     {
         var created = await _users.CreateAsync(dto);
@@ -33,12 +32,10 @@ public class UsersController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    [Authorize(Roles = Roles.SuperAdmin + "," + Roles.CompanyAdmin)]
     public async Task<IActionResult> Update(Guid id, [FromBody] UpdateUserDto dto)
         => Ok(await _users.UpdateAsync(id, dto));
 
     [HttpPatch("{id:guid}/deactivate")]
-    [Authorize(Roles = Roles.SuperAdmin + "," + Roles.CompanyAdmin)]
     public async Task<IActionResult> Deactivate(Guid id)
     {
         await _users.DeactivateAsync(id);
@@ -46,7 +43,6 @@ public class UsersController : ControllerBase
     }
 
     [HttpPatch("{id:guid}/activate")]
-    [Authorize(Roles = Roles.SuperAdmin + "," + Roles.CompanyAdmin)]
     public async Task<IActionResult> Activate(Guid id)
     {
         await _users.ActivateAsync(id);
