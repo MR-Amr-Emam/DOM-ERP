@@ -44,6 +44,7 @@ public static class ApplicationServicesExtension
         services.AddScoped<ITokenService, TokenService>();  
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<ICompanyService, CompanyService>();
         
         #region Validation Error 
         //before the request comes to controller , check the dto is valid or not , first in pipeline
