@@ -83,7 +83,31 @@ public class DbSeeder
             NewProduct(CompanyAId, "iPad Air",    "IPADA-A", 599m,  20m,  5m),
             NewProduct(CompanyBId, "Samsung S24", "SS24-B",  899m,  40m, 10m),
             NewProduct(CompanyBId, "Galaxy Buds", "GB-B",    199m,  60m, 15m));
+          
+        var productsWithStock = _context.Products.Local
+            .Where(p => p.CurrentStock > 0)
+            .ToList();                             
 
+        foreach (var p in productsWithStock)
+        {
+            _context.InventoryMovements.Add(new InventoryMovement
+            {
+                Id = Guid.NewGuid(),
+                CompanyId = p.CompanyId,
+                ProductId = p.Id,
+                MovementType = InventoryMovementType.Opening,
+                Quantity = p.CurrentStock,
+                PreviousStock = 0m,
+                NewStock = p.CurrentStock,
+                ReferenceType = "OpeningStock",
+                ReferenceId = null,
+                Notes = "Initial seed stock",
+                CreatedBy = AdminAId,
+                CreatedAt = DateTime.UtcNow,
+            });
+        }
+         
+        
         // ── Customers ──
         _context.Customers.AddRange(
             NewCustomer(CompanyAId, "Mohamed Ahmed",  "01001111111"),
