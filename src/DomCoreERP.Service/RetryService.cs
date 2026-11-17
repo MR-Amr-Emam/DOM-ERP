@@ -26,7 +26,7 @@ public class RetryService : IRetryService
             {
                 int exponentialCeiling = baseDelayMs * ((1 << Math.Min(attempt, 10)) - 1);
                 int cappedCeiling = Math.Min(exponentialCeiling, 5000);
-                int delay = Random.Shared.Next(0, cappedCeiling + 1);
+                int delay = Random.Shared.Next(baseDelayMs / 2, cappedCeiling + 1);
 
                 _logger.LogWarning(
                     ex,
