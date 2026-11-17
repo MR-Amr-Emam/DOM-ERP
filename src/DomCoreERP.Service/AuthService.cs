@@ -31,10 +31,10 @@ public class AuthService : IAuthService
     {
         var user = await _userManager.FindByEmailAsync(dto.Email);
         if (user is null || !user.IsActive)
-            throw new UnauthorizedException("Invalid email or password.");
+            throw new UnauthorizedException("Invalid email");
 
         if (!await _userManager.CheckPasswordAsync(user, dto.Password))
-            throw new UnauthorizedException("Invalid email or password.");
+            throw new UnauthorizedException("Invalid password.");
 
         // Reject login if user's company is inactive
         if (user.CompanyId.HasValue)
