@@ -1,12 +1,16 @@
 using Microsoft.OpenApi.Models;
 
+namespace DomCoreERP.API.ExtensionsMethod;
+
 public static class SwaggerExtension
 {
-    public static IServiceCollection AddSwaggerAdvanced(this IServiceCollection Services,string title = "WEB API",
-        string description="API")
+    public static IServiceCollection AddSwaggerAdvanced(
+        this IServiceCollection services,
+        string title = "WEB API",
+        string description = "API")
     {
-        Services.AddEndpointsApiExplorer();
-        Services.AddSwaggerGen(swagger =>
+        services.AddEndpointsApiExplorer();
+        services.AddSwaggerGen(swagger =>
         {
             swagger.SwaggerDoc("v1", new OpenApiInfo
             {
@@ -19,30 +23,48 @@ public static class SwaggerExtension
                     Email = "OmarRadwan10a@gmail.com"
                 }
             });
-            swagger.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme()
+
+            // ── Bearer token ──
+            swagger.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
             {
                 Name = "Authorization",
                 Type = SecuritySchemeType.ApiKey,
                 Scheme = "Bearer",
                 BearerFormat = "JWT",
                 In = ParameterLocation.Header,
-                Description = "Enter 'Bearer' [space] and then your valid token in the text input below.\r\n\r\nExample: \"Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\"",
+                Description = "Enter 'Bearer' [space] and the JWT. Example: \"Bearer eyJ...\""
             });
+
+            // ── SuperAdmin workspace header ──  (NEW)
+            swagger.AddSecurityDefinition("X-Company-Id", new OpenApiSecurityScheme
+            {
+                Name = "X-Company-Id",
+                Type = SecuritySchemeType.ApiKey,
+                In = ParameterLocation.Header,
+                Description = "SuperAdmin only — enter a company GUID to scope all requests " +
+                              "to that company. Leave empty to see all companies."
+            });
+
+            // ── Make both apply globally ──
             swagger.AddSecurityRequirement(new OpenApiSecurityRequirement
             {
                 {
                     new OpenApiSecurityScheme
                     {
-                        Reference = new OpenApiReference
-                        {
-                            Type = ReferenceType.SecurityScheme,
-                            Id = "Bearer"
-                        }
+                        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "Bearer" }
                     },
-                    new string[] {}
+                    new string[] { }
+                },
+                {
+                    new OpenApiSecurityScheme
+                    {
+                        Reference = new OpenApiReference { Type = ReferenceType.SecurityScheme, Id = "X-Company-Id" }
+                    },
+                    new string[] { }
                 }
             });
         });
-        return Services;
+
+        return services;
     }
 }
