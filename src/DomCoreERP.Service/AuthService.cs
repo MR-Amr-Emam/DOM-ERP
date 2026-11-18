@@ -5,6 +5,7 @@ using DomCoreERP.Core.Enums;
 using DomCoreERP.Core.Exception;
 using DomCoreERP.Core.Services;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace DomCoreERP.Service;
 
@@ -29,8 +30,12 @@ public class AuthService : IAuthService
 
     public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
     {
-        var user = await _userManager.FindByEmailAsync(dto.Email);
-        if (user is null || !user.IsActive)
+        var normalizedEmail = _userManager.NormalizeEmail(dto.Email);
+        var user = await _userManager.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail);
+        
+         if (user is null || !user.IsActive)
             throw new UnauthorizedException("Invalid email or password.");
 
         if (!await _userManager.CheckPasswordAsync(user, dto.Password))
@@ -67,9 +72,10 @@ public class AuthService : IAuthService
 
    public async Task<AuthResponseDto> RefreshAsync(string refreshToken)
 {
-    var token = await _uow.Repository<RefreshToken>().GetEntityByConditionAsync(
-        r => r.Token == refreshToken,
-        includes: r => r.User);
+    var token = await _uow.Context.Set<RefreshToken>()
+        .IgnoreQueryFilters()   // ← bypasses filters on RefreshToken AND the Included User
+        .Include(r => r.User)
+        .FirstOrDefaultAsync(r => r.Token == refreshToken);
 
     // ── 1. Unknown token — don't reveal whether it ever existed ──
     if (token is null)
