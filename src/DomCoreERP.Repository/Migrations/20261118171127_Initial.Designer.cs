@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace DomCoreERP.Repository.Migrations
 {
     [DbContext(typeof(DomCoreContext))]
-    [Migration("20261117203107_Initial")]
+    [Migration("20261118171127_Initial")]
     partial class Initial
     {
         /// <inheritdoc />
