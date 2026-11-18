@@ -49,6 +49,7 @@ public static class ApplicationServicesExtension
         services.AddScoped<ICustomerService, CustomerService>();
         services.AddScoped<IRetryService, RetryService>();
         services.AddScoped<IInventoryService, InventoryService>();
+        services.AddScoped<IInvoiceService,InvoiceService>();
 
 
         
