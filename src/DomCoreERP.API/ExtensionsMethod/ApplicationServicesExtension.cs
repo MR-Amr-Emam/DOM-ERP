@@ -51,6 +51,8 @@ public static class ApplicationServicesExtension
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IInvoiceService,InvoiceService>();
         services.AddScoped<IPaymentService, PaymentService>();
+        services.AddScoped<IActivityLogger, ActivityLogger>();
+        services.AddScoped<IActivityLogService, ActivityLogService>();
 
 
         
