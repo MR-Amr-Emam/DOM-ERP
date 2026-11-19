@@ -1,4 +1,5 @@
 using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.DTOS.Companies;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Enums;
@@ -13,11 +14,14 @@ public class CompanyService : ICompanyService
 {
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
+    private readonly IActivityLogger _activityLogger;
 
-    public CompanyService(IUnitOfWork uow, ICurrentUserService currentUser)
+
+    public CompanyService(IUnitOfWork uow, ICurrentUserService currentUser,IActivityLogger activityLogger)
     {
         _uow = uow;
         _currentUser = currentUser;
+        _activityLogger = activityLogger;
     }
 
     // ─── LIST (SuperAdmin only — controller enforces) ───
@@ -99,6 +103,12 @@ public class CompanyService : ICompanyService
         };
 
         _uow.Repository<Company>().Add(company);
+        _activityLogger.Log(
+            ActivityActions.Created,
+            ActivityEntityTypes.Company,
+            company.Id,
+            $"Created company '{company.Name}' ({company.Email})",
+            companyId: company.Id);   
         await _uow.CompleteAsync();
 
         return await ToDetailAsync(company);
@@ -130,6 +140,12 @@ public class CompanyService : ICompanyService
         company.LogoUrl = dto.LogoUrl;
 
         _uow.Repository<Company>().Update(company);
+        _activityLogger.Log(
+            ActivityActions.Updated,
+            ActivityEntityTypes.Company,
+            company.Id,
+            $"Updated company '{company.Name}'",
+            companyId: company.Id);
         await _uow.CompleteAsync();
 
         return await ToDetailAsync(company);
@@ -147,12 +163,21 @@ public class CompanyService : ICompanyService
 
         company.Status = CompanyStatus.Active;
         _uow.Repository<Company>().Update(company);
+        _activityLogger.Log(
+            ActivityActions.Activated,
+            ActivityEntityTypes.Company,
+            company.Id,
+            $"Activated company '{company.Name}'",
+            companyId: company.Id);
         await _uow.CompleteAsync();
     }
 
     // ─── DEACTIVATE (SuperAdmin only) — with cascade revoke ───
     public async Task DeactivateAsync(Guid id)
     {
+        if(!_currentUser.IsSuperAdmin)
+            throw new ForbiddenException("Only SuperAdmin can deactivate companies.");
+        
         var company = await _uow.Repository<Company>().GetByIdAsync(id);
         if (company is null)
             throw new NotFoundException("Company not found.");
@@ -185,6 +210,13 @@ public class CompanyService : ICompanyService
         }
 
         // One SaveChangesAsync → all-or-nothing
+        _activityLogger.Log(
+            ActivityActions.Deactivated,
+            ActivityEntityTypes.Company,
+            company.Id,
+            $"Deactivated company '{company.Name}'. All users' sessions revoked.",
+            companyId: company.Id);
+        
         await _uow.CompleteAsync();
     }
 

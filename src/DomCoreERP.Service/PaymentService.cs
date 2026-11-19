@@ -1,4 +1,5 @@
 using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.DTOS.Payments;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Enums;
@@ -14,15 +15,18 @@ public class PaymentService : IPaymentService
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
     private readonly IRetryService _retry;
+    private readonly IActivityLogger _activityLogger;
 
     public PaymentService(
         IUnitOfWork uow,
         ICurrentUserService currentUser,
-        IRetryService retry)
+        IRetryService retry
+        ,IActivityLogger  activityLogger)
     {
         _uow = uow;
         _currentUser = currentUser;
         _retry = retry;
+        _activityLogger = activityLogger;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -157,6 +161,14 @@ public class PaymentService : IPaymentService
             invoice.UpdatedAt = now;
 
             // invoice is tracked — no need for .Update()
+            
+            _activityLogger.Log(
+                ActivityActions.Recorded,
+                ActivityEntityTypes.Payment,
+                payment.Id,
+                $"Recorded {payment.Amount:N2} {payment.PaymentMethod} payment on invoice {invoice.InvoiceNumber}",
+                companyId: invoice.CompanyId);
+            
             
             await _uow.CompleteAsync();
 

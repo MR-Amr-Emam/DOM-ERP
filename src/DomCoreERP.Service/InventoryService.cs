@@ -1,4 +1,5 @@
 using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.DTOS.Inventory;
 using DomCoreERP.Core.DTOS.Products;
 using DomCoreERP.Core.Entities;
@@ -17,11 +18,13 @@ public class InventoryService : IInventoryService
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
     private readonly IRetryService _retry;
-    public InventoryService(IUnitOfWork uow, ICurrentUserService currentUser, IRetryService retry)
+    private readonly IActivityLogger _activityLogger;
+    public InventoryService(IUnitOfWork uow, ICurrentUserService currentUser, IRetryService retry,IActivityLogger  activityLogger)
     {
         _uow = uow;
         _currentUser = currentUser;
         _retry = retry;
+        _activityLogger= activityLogger;
     }
 
     public async Task<StockDto> GetStockAsync(Guid productId)
@@ -190,6 +193,12 @@ public class InventoryService : IInventoryService
 
         _uow.Repository<InventoryMovement>().Add(movement);
         _uow.Repository<Product>().Update(product);
+        _activityLogger.Log(
+            ActivityActions.Adjusted,
+            ActivityEntityTypes.Inventory,
+            movement.Id,
+            $"Adjusted stock for '{product.Name}' by {dto.Quantity:N4}: {previousStock:N4} → {newStock:N4}. Reason: {dto.Notes}",
+            companyId: product.CompanyId);
         await _uow.CompleteAsync();
         
         return new InventoryMovementDto

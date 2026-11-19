@@ -1,4 +1,5 @@
 using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.DTOS.Customers;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Exception;
@@ -13,11 +14,14 @@ public class CustomerService : ICustomerService
 {
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
+    private readonly IActivityLogger _activityLogger;
 
-    public CustomerService(IUnitOfWork uow, ICurrentUserService currentUser)
+
+    public CustomerService(IUnitOfWork uow, ICurrentUserService currentUser,IActivityLogger activityLogger)
     {
         _uow = uow;
         _currentUser = currentUser;
+        _activityLogger = activityLogger;
     }
 
     public async Task<PagedResult<CustomerListItemDto>> GetPagedAsync(
@@ -88,6 +92,11 @@ public class CustomerService : ICustomerService
         };
 
         _uow.Repository<Customer>().Add(customer);
+        _activityLogger.Log(
+            ActivityActions.Created,
+            ActivityEntityTypes.Customer,
+            customer.Id,
+            $"Created customer '{customer.Name}' ({customer.Phone})");
         await _uow.CompleteAsync();
 
         return ToDetail(customer);
@@ -106,6 +115,11 @@ public class CustomerService : ICustomerService
         customer.Notes = dto.Notes;
 
         _uow.Repository<Customer>().Update(customer);
+        _activityLogger.Log(
+            ActivityActions.Updated,
+            ActivityEntityTypes.Customer,
+            customer.Id,
+            $"Updated customer '{customer.Name}' ({customer.Phone})");
         await _uow.CompleteAsync();
 
         return ToDetail(customer);
@@ -121,6 +135,11 @@ public class CustomerService : ICustomerService
 
         customer.IsActive = true;
         _uow.Repository<Customer>().Update(customer);
+        _activityLogger.Log(
+            ActivityActions.Activated,
+            ActivityEntityTypes.Customer,
+            customer.Id,
+            $"Activated customer '{customer.Name}'");
         await _uow.CompleteAsync();
     }
 
@@ -134,6 +153,11 @@ public class CustomerService : ICustomerService
 
         customer.IsActive = false;
         _uow.Repository<Customer>().Update(customer);
+        _activityLogger.Log(
+            ActivityActions.Deactivated,
+            ActivityEntityTypes.Customer,
+            customer.Id,
+            $"Deactivated customer '{customer.Name}'");
         await _uow.CompleteAsync();
     }
 

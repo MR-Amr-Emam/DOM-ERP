@@ -1,4 +1,5 @@
 using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.DTOS.Products;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Exception;
@@ -13,11 +14,13 @@ public class ProductService : IProductService
 {
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
+    private readonly IActivityLogger _activityLogger;
 
-    public ProductService(IUnitOfWork uow, ICurrentUserService currentUser)
+    public ProductService(IUnitOfWork uow, ICurrentUserService currentUser , IActivityLogger activityLogger)
     {
         _uow = uow;
         _currentUser = currentUser;
+        _activityLogger = activityLogger;
     }
 
     public async Task<PagedResult<ProductListItemDto>> GetPagedAsync(
@@ -110,6 +113,13 @@ public class ProductService : IProductService
         };
 
         _uow.Repository<Product>().Add(product);
+        
+        _activityLogger.Log(
+            ActivityActions.Created,
+            ActivityEntityTypes.Product,
+            product.Id,
+            $"Created product '{product.Name}' (SKU: {product.SKU})");
+        
         await _uow.CompleteAsync();
 
         return ToDetail(product);
@@ -141,6 +151,11 @@ public class ProductService : IProductService
         product.MinimumStock = dto.MinimumStock;
 
         _uow.Repository<Product>().Update(product);
+        _activityLogger.Log(
+            ActivityActions.Updated,
+            ActivityEntityTypes.Product,
+            product.Id,
+            $"Updated product '{product.Name}' (SKU: {product.SKU})");
         await _uow.CompleteAsync();
 
         return ToDetail(product);
@@ -156,6 +171,11 @@ public class ProductService : IProductService
 
         product.IsActive = true;
         _uow.Repository<Product>().Update(product);
+        _activityLogger.Log(
+            ActivityActions.Activated,
+            ActivityEntityTypes.Product,
+            product.Id,
+            $"Activated product '{product.Name}' (SKU: {product.SKU})");
         await _uow.CompleteAsync();
     }
 
@@ -169,6 +189,11 @@ public class ProductService : IProductService
 
         product.IsActive = false;
         _uow.Repository<Product>().Update(product);
+        _activityLogger.Log(
+            ActivityActions.Deactivated,
+            ActivityEntityTypes.Product,
+            product.Id,
+            $"Deactivated product '{product.Name}' (SKU: {product.SKU})");
         await _uow.CompleteAsync();
     }
 

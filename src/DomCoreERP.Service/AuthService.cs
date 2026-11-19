@@ -1,4 +1,5 @@
 using DomCoreERP.Core;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.DTOS.Accounts;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Enums;
@@ -15,17 +16,20 @@ public class AuthService : IAuthService
     private readonly ITokenService _tokenService;
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
+    private readonly IActivityLogger _activityLogger;   
 
     public AuthService(
         UserManager<User> userManager,
         ITokenService tokenService,
         IUnitOfWork uow,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser
+        ,IActivityLogger activityLogger)
     {
         _userManager = userManager;
         _tokenService = tokenService;
         _uow = uow;
         _currentUser = currentUser;
+        _activityLogger = activityLogger;
     }
 
     public async Task<AuthResponseDto> LoginAsync(LoginDto dto)
@@ -46,7 +50,19 @@ public class AuthService : IAuthService
         {
             var company = await _uow.Repository<Company>().GetByIdAsync(user.CompanyId.Value);
             if (company is null || company.Status != CompanyStatus.Active)
+            {
+                _activityLogger.Log(
+                    ActivityActions.LoginFailed,
+                    ActivityEntityTypes.Auth,
+                    user.Id,
+                    $"Failed login attempt for '{user.Email}'",
+                    companyId: user.CompanyId,
+                    actorUserId: user.Id);
+                
+                await _uow.CompleteAsync();
+                
                 throw new UnauthorizedException("Company is inactive.");
+            }
         }
 
         var roles = await _userManager.GetRolesAsync(user);
@@ -58,6 +74,14 @@ public class AuthService : IAuthService
 
         // Tracked entity — SaveChanges will pick up this update
         user.LastLoginAt = DateTime.UtcNow;
+        
+        _activityLogger.Log(
+            ActivityActions.Login,
+            ActivityEntityTypes.Auth,
+            user.Id,
+            $"Successful login: {user.Email}",
+            companyId: user.CompanyId,
+            actorUserId: user.Id); 
 
         await _uow.CompleteAsync();
 
@@ -151,6 +175,13 @@ public class AuthService : IAuthService
         token.RevokedAt = DateTime.UtcNow;
         token.RevokedReason = "Logout";
         _uow.Repository<RefreshToken>().Update(token);
+        
+        _activityLogger.Log(
+            ActivityActions.Logout,
+            ActivityEntityTypes.Auth,
+            token.UserId,
+            $"User logged out",
+            actorUserId: token.UserId);
 
         await _uow.CompleteAsync();
     }
@@ -213,6 +244,14 @@ public class AuthService : IAuthService
             t.RevokedReason = "Password changed";
             _uow.Repository<RefreshToken>().Update(t);
         }
+        
+        _activityLogger.Log(
+            ActivityActions.PasswordChanged,
+            ActivityEntityTypes.Auth,
+            user.Id,
+            $"Password changed for {user.Email}",
+            actorUserId: user.Id);
+        
         await _uow.CompleteAsync();
     }
 }

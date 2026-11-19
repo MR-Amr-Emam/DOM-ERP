@@ -15,12 +15,16 @@ public class UserService : IUserService
     private readonly UserManager<User> _userManager;
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
+    private readonly IActivityLogger _activityLogger;   // ← new
 
-    public UserService(UserManager<User> userManager, IUnitOfWork uow, ICurrentUserService currentUser)
+    public UserService(UserManager<User> userManager, IUnitOfWork uow, 
+        ICurrentUserService currentUser,
+        IActivityLogger activityLogger)
     {
         _userManager = userManager;
         _uow = uow;
         _currentUser = currentUser;
+        _activityLogger = activityLogger;
     }
 
     public async Task<PagedResult<UserListItemDto>> GetPagedAsync(UserFilterDto filter, PaginationArg pagination)
@@ -163,7 +167,16 @@ public class UserService : IUserService
         if (!roleResult.Succeeded)
             throw new ApiException(
                 string.Join("; ", roleResult.Errors.Select(e => e.Description)), 500);
-
+     
+        _activityLogger.Log(
+            ActivityActions.Created,
+            ActivityEntityTypes.User,
+            user.Id,
+            $"Created user '{user.FullName}' ({user.Email}) as {targetRole}",
+            companyId: targetCompanyId);
+        
+        await _uow.CompleteAsync();
+        
         return await ToDetailAsync(user);
     }
 
@@ -181,7 +194,12 @@ public class UserService : IUserService
 
         user.FullName = dto.FullName;
         user.PhoneNumber = dto.PhoneNumber;
-
+        _activityLogger.Log(
+            ActivityActions.Updated,
+            ActivityEntityTypes.User,
+            user.Id,
+            $"Updated user '{user.FullName}' ({user.Email})");
+        
         await _uow.CompleteAsync();
 
         return await ToDetailAsync(user);
@@ -217,6 +235,12 @@ public class UserService : IUserService
             t.RevokedReason = "User deactivated";
             _uow.Repository<RefreshToken>().Update(t);
         }
+        
+        _activityLogger.Log(
+            ActivityActions.Deactivated,
+            ActivityEntityTypes.User,
+            user.Id,
+            $"Deactivated user '{user.FullName}' ({user.Email}). All sessions revoked.");
 
         await _uow.CompleteAsync();
     }
@@ -233,6 +257,11 @@ public class UserService : IUserService
             throw new ForbiddenException("Cannot activate users outside your company.");
 
         user.IsActive = true;
+        _activityLogger.Log(
+            ActivityActions.Activated,
+            ActivityEntityTypes.User,
+            user.Id,
+            $"Activated user '{user.FullName}' ({user.Email})");
         await _uow.CompleteAsync();
     }
 
