@@ -53,6 +53,7 @@ public static class ApplicationServicesExtension
         services.AddScoped<IPaymentService, PaymentService>();
         services.AddScoped<IActivityLogger, ActivityLogger>();
         services.AddScoped<IActivityLogService, ActivityLogService>();
+        services.AddScoped<IDashboardService, DashboardService>();  
 
 
         
