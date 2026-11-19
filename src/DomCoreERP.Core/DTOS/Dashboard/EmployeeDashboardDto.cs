@@ -1,3 +1,6 @@
+using DomCoreERP.Core.DTOS.Invoices;
+using DomCoreERP.Core.DTOS.Products;
+
 public class EmployeeDashboardDto
 {
     public int TotalProducts { get; set; }

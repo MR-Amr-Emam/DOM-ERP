@@ -1,3 +1,5 @@
+using DomCoreERP.Core.DTOS.ActivityLogs;
+
 public class SuperAdminDashboardDto
 {
     public int TotalCompanies { get; set; }

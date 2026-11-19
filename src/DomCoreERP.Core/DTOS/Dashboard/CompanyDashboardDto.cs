@@ -1,3 +1,7 @@
+using DomCoreERP.Core.DTOS.ActivityLogs;
+using DomCoreERP.Core.DTOS.Invoices;
+using DomCoreERP.Core.DTOS.Products;
+
 public class CompanyDashboardDto
 {
     public Guid CompanyId { get; set; }
