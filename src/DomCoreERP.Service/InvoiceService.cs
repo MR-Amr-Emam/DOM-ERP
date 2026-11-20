@@ -16,15 +16,18 @@ public class InvoiceService : IInvoiceService
     private readonly IUnitOfWork _uow;
     private readonly ICurrentUserService _currentUser;
     private readonly IRetryService _retry;
+    private readonly IActivityLogger _activityLogger;  
 
     public InvoiceService(
         IUnitOfWork uow,
         ICurrentUserService currentUser,
-        IRetryService retry)
+        IRetryService retry,
+        IActivityLogger activityLogger)
     {
         _uow = uow;
         _currentUser = currentUser;
         _retry = retry;
+        _activityLogger = activityLogger;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -204,6 +207,14 @@ public async Task<InvoiceDetailDto> CreateDraftAsync(CreateInvoiceDto dto)
         };
 
         _uow.Repository<Invoice>().Add(invoice);
+
+        _activityLogger.Log(                                                              
+        ActivityActions.Created,
+        ActivityEntityTypes.Invoice,
+        invoice.Id,
+        $"Created draft {invoice.InvoiceNumber} for '{customer.Name}' (Total: {total:N2})",
+        companyId:invoice.CompanyId);
+
         await _uow.CompleteAsync();
 
         invoice.Customer = customer;
@@ -308,6 +319,13 @@ public async Task<InvoiceDetailDto> CreateDraftAsync(CreateInvoiceDto dto)
     invoice.Notes = dto.Notes;
     invoice.UpdatedAt = DateTime.UtcNow;
 
+    _activityLogger.Log(                                                              
+    ActivityActions.Updated,
+    ActivityEntityTypes.Invoice,
+    invoice.Id,
+    $"Updated draft {invoice.InvoiceNumber} (Total: {total:N2})",companyId:invoice.CompanyId);
+
+
     await _uow.Context.Set<InvoiceItem>().AddRangeAsync(newItems);
     await _uow.CompleteAsync();
 
@@ -334,6 +352,14 @@ public async Task<InvoiceDetailDto> CreateDraftAsync(CreateInvoiceDto dto)
 
         // Items cascade-delete with the invoice (FK Cascade)
         _uow.Repository<Invoice>().DeletePermanently(invoice);
+
+        _activityLogger.Log(                                                             
+    ActivityActions.Deleted,
+    ActivityEntityTypes.Invoice,
+    invoice.Id,
+    $"Deleted draft {invoice.InvoiceNumber}",companyId:invoice.CompanyId);
+
+
         await _uow.CompleteAsync();
     }
 
@@ -407,6 +433,13 @@ public async Task<InvoiceDetailDto> IssueAsync(Guid id)
 
         invoice.Status = InvoiceStatus.Issued;
 
+        _activityLogger.Log(                                                        
+        ActivityActions.Issued,
+        ActivityEntityTypes.Invoice,
+        invoice.Id,
+        $"Issued {invoice.InvoiceNumber} (Total: {invoice.Total:N2})",companyId:invoice.CompanyId);
+
+
         await _uow.CompleteAsync();
 
         return invoice.Id;
@@ -475,6 +508,13 @@ public async Task<InvoiceDetailDto> CancelAsync(Guid id)
         }
 
         invoice.Status = InvoiceStatus.Cancelled;
+
+        _activityLogger.Log(                                                              
+    ActivityActions.Cancelled,
+    ActivityEntityTypes.Invoice,
+    invoice.Id,
+    $"Cancelled {invoice.InvoiceNumber} (Total: {invoice.Total:N2}). Stock restored.",companyId:invoice.CompanyId);
+
 
         await _uow.CompleteAsync();
 

@@ -8,10 +8,7 @@ using DomCoreERP.Core.Entities.Email;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
-using TouristsAPI.ExtensionsMethod;
 
-
-namespace TouristsAPI;
 
 public class Program
 {
@@ -122,3 +119,4 @@ public class Program
         await app.RunAsync();
     }
 }
+

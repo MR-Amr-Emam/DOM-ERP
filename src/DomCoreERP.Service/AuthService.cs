@@ -181,7 +181,7 @@ public class AuthService : IAuthService
             ActivityEntityTypes.Auth,
             token.UserId,
             $"User logged out",
-            actorUserId: token.UserId);
+            actorUserId: token.UserId,companyId:_currentUser.CompanyId);
 
         await _uow.CompleteAsync();
     }
@@ -250,7 +250,7 @@ public class AuthService : IAuthService
             ActivityEntityTypes.Auth,
             user.Id,
             $"Password changed for {user.Email}",
-            actorUserId: user.Id);
+            actorUserId: user.Id,companyId:user.CompanyId);
         
         await _uow.CompleteAsync();
     }

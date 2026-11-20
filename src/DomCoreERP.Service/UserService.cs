@@ -198,7 +198,8 @@ public class UserService : IUserService
             ActivityActions.Updated,
             ActivityEntityTypes.User,
             user.Id,
-            $"Updated user '{user.FullName}' ({user.Email})");
+            $"Updated user '{user.FullName}' ({user.Email})",
+            companyId:user.CompanyId);
         
         await _uow.CompleteAsync();
 
@@ -240,7 +241,7 @@ public class UserService : IUserService
             ActivityActions.Deactivated,
             ActivityEntityTypes.User,
             user.Id,
-            $"Deactivated user '{user.FullName}' ({user.Email}). All sessions revoked.");
+            $"Deactivated user '{user.FullName}' ({user.Email}). All sessions revoked.",companyId:user.CompanyId);
 
         await _uow.CompleteAsync();
     }
@@ -261,7 +262,8 @@ public class UserService : IUserService
             ActivityActions.Activated,
             ActivityEntityTypes.User,
             user.Id,
-            $"Activated user '{user.FullName}' ({user.Email})");
+            $"Activated user '{user.FullName}' ({user.Email})",
+            companyId:user.CompanyId);
         await _uow.CompleteAsync();
     }
 

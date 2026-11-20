@@ -96,7 +96,7 @@ public class CustomerService : ICustomerService
             ActivityActions.Created,
             ActivityEntityTypes.Customer,
             customer.Id,
-            $"Created customer '{customer.Name}' ({customer.Phone})");
+            $"Created customer '{customer.Name}' ({customer.Phone})",companyId:customer.CompanyId);
         await _uow.CompleteAsync();
 
         return ToDetail(customer);
@@ -119,7 +119,7 @@ public class CustomerService : ICustomerService
             ActivityActions.Updated,
             ActivityEntityTypes.Customer,
             customer.Id,
-            $"Updated customer '{customer.Name}' ({customer.Phone})");
+            $"Updated customer '{customer.Name}' ({customer.Phone})",companyId:customer.CompanyId);
         await _uow.CompleteAsync();
 
         return ToDetail(customer);
@@ -139,7 +139,7 @@ public class CustomerService : ICustomerService
             ActivityActions.Activated,
             ActivityEntityTypes.Customer,
             customer.Id,
-            $"Activated customer '{customer.Name}'");
+            $"Activated customer '{customer.Name}'",companyId:customer.CompanyId);
         await _uow.CompleteAsync();
     }
 
@@ -157,7 +157,7 @@ public class CustomerService : ICustomerService
             ActivityActions.Deactivated,
             ActivityEntityTypes.Customer,
             customer.Id,
-            $"Deactivated customer '{customer.Name}'");
+            $"Deactivated customer '{customer.Name}'",companyId:customer.CompanyId);
         await _uow.CompleteAsync();
     }
 

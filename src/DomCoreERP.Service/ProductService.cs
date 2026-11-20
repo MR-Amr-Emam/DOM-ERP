@@ -118,7 +118,8 @@ public class ProductService : IProductService
             ActivityActions.Created,
             ActivityEntityTypes.Product,
             product.Id,
-            $"Created product '{product.Name}' (SKU: {product.SKU})");
+            $"Created product '{product.Name}' (SKU: {product.SKU})",
+            companyId:product.CompanyId);
         
         await _uow.CompleteAsync();
 
@@ -155,7 +156,7 @@ public class ProductService : IProductService
             ActivityActions.Updated,
             ActivityEntityTypes.Product,
             product.Id,
-            $"Updated product '{product.Name}' (SKU: {product.SKU})");
+            $"Updated product '{product.Name}' (SKU: {product.SKU})",companyId:product.CompanyId);
         await _uow.CompleteAsync();
 
         return ToDetail(product);
@@ -175,7 +176,7 @@ public class ProductService : IProductService
             ActivityActions.Activated,
             ActivityEntityTypes.Product,
             product.Id,
-            $"Activated product '{product.Name}' (SKU: {product.SKU})");
+            $"Activated product '{product.Name}' (SKU: {product.SKU})",companyId:product.CompanyId);
         await _uow.CompleteAsync();
     }
 
@@ -193,7 +194,7 @@ public class ProductService : IProductService
             ActivityActions.Deactivated,
             ActivityEntityTypes.Product,
             product.Id,
-            $"Deactivated product '{product.Name}' (SKU: {product.SKU})");
+            $"Deactivated product '{product.Name}' (SKU: {product.SKU})",companyId:product.CompanyId);
         await _uow.CompleteAsync();
     }
 

@@ -2,7 +2,6 @@ using DomCoreERP.Repository;
 using DomCoreERP.Repository.DataSeeding;
 using Microsoft.EntityFrameworkCore;
 
-using TouristsAPI;
 
 namespace DomCoreERP.API.ExtensionsMethod;
 
