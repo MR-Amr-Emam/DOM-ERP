@@ -10,8 +10,13 @@ namespace DomCoreERP.Service;
 public class ActivityLogService : IActivityLogService
 {
     private readonly IUnitOfWork _uow;
+    private readonly ICurrentUserService _currentUser;
 
-    public ActivityLogService(IUnitOfWork uow) => _uow = uow;
+
+    public ActivityLogService(IUnitOfWork uow,ICurrentUserService currentUser ){ 
+        _uow = uow;
+        _currentUser = currentUser;
+    }
 
     public async Task<PagedResult<ActivityLogDto>> GetPagedAsync(
         ActivityLogFilterDto filter, PaginationArg pagination)
@@ -24,7 +29,16 @@ public class ActivityLogService : IActivityLogService
         // login before any workspace context) are visible only to SuperAdmin
         // when ResolvedCompanyId is null. This is intentional — a CompanyAdmin
         // should not see "SuperAdmin created Company B".
-        var query = _uow.Context.Set<ActivityLog>().AsNoTracking();
+
+        var query = _uow.Context.Set<ActivityLog>()
+    .IgnoreQueryFilters()
+    .AsNoTracking();
+
+var targetCompanyId = _currentUser.ResolvedCompanyId ?? _currentUser.CompanyId;
+if (!(_currentUser.IsSuperAdmin && _currentUser.ResolvedCompanyId == null))
+{
+    query = query.Where(a => a.CompanyId == targetCompanyId);
+}
 
         if (!string.IsNullOrWhiteSpace(filter.EntityType))
             query = query.Where(a => a.EntityType == filter.EntityType);
