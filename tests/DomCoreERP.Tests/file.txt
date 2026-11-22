@@ -1,0 +1,928 @@
+using DomCoreERP.Repository;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DomCoreERP.Tests.Fixture;
+
+public class TestWebApplicationFactory : WebApplicationFactory<Program>
+{
+    private readonly string _dbName = $"DomCoreERP_Test_{Guid.NewGuid():N}";
+    private readonly string _saPassword =
+        Environment.GetEnvironmentVariable("DOMCORETEST_SA_PASSWORD")
+        ?? throw new InvalidOperationException(
+            "Set DOMCORETEST_SA_PASSWORD environment variable to your SQL Server sa password.");
+
+    private string MasterConnectionString =>
+        $"Server=localhost,1433;Database=master;User Id=sa;Password={_saPassword};TrustServerCertificate=True";
+
+    private string TestConnectionString =>
+        $"Server=localhost,1433;Database={_dbName};User Id=sa;Password={_saPassword};TrustServerCertificate=True";
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Development");
+
+        builder.ConfigureServices(services =>
+        {
+            var descriptor = services.SingleOrDefault(d =>
+                d.ServiceType == typeof(DbContextOptions<DomCoreContext>));
+            if (descriptor is not null) services.Remove(descriptor);
+
+            services.AddDbContext<DomCoreContext>(options =>
+                options.UseSqlServer(TestConnectionString));
+        });
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            try
+            {
+                using var conn = new SqlConnection(MasterConnectionString);
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                cmd.CommandText =
+                    $"IF EXISTS (SELECT 1 FROM sys.databases WHERE name = N'{_dbName}') " +
+                    $"BEGIN ALTER DATABASE [{_dbName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; " +
+                    $"DROP DATABASE [{_dbName}]; END";
+                cmd.ExecuteNonQuery();
+            }
+            catch(Exception ex)
+            {
+               Console.Error.WriteLine(
+                $"[TEST CLEANUP FAILED] Could not drop test DB '{_dbName}': {ex.Message}\n" +
+                $"Drop manually: DROP DATABASE [{_dbName}];");            }
+        }
+        base.Dispose(disposing);
+    }
+}
+
+[CollectionDefinition("TestApi")]
+public class TestApiCollection : ICollectionFixture<TestWebApplicationFactory> { }
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace DomCoreERP.Tests.Helpers;
+
+public static class TestAuth
+{
+    public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public static async Task<string> LoginAsync(HttpClient client, string email, string password)
+    {
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { email, password });
+        response.EnsureSuccessStatusCode();
+        var body = await response.Content.ReadFromJsonAsync<LoginResponse>(JsonOptions);
+        return body!.AccessToken;
+    }
+
+    public static HttpClient WithToken(this HttpClient client, string token)
+    {
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    public static HttpClient WithCompany(this HttpClient client, Guid companyId)
+    {
+        client.DefaultRequestHeaders.Remove("X-Company-Id");
+        client.DefaultRequestHeaders.Add("X-Company-Id", companyId.ToString());
+        return client;
+    }
+
+    private record LoginResponse(string AccessToken);
+}
+namespace DomCoreERP.Tests.Helpers;
+
+public static class TestConstants
+{
+    public static readonly Guid CompanyA = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    public static readonly Guid CompanyB = Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+
+    public const string SuperAdminEmail = "omar@domcore.com";
+    public const string SuperAdminPassword = "Omar!123";
+    public const string AdminAEmail = "admin.a@companya.com";
+    public const string AdminBEmail = "admin.b@companyb.com";
+    public const string EmployeeAEmail = "emp.a1@companya.com";
+    public const string DemoPassword = "Demo!123";
+}
+using System.Net;
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.Customers;
+using DomCoreERP.Core.DTOS.Invoices;
+using DomCoreERP.Core.DTOS.Products;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.MultiTenancy;
+
+[Collection("TestApi")]
+public class InvoicesAndPaymentsIsolationTests
+{
+    private readonly TestWebApplicationFactory _factory;
+    public InvoicesAndPaymentsIsolationTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    private async Task<(HttpClient client, Guid invoiceId)> CreateAndIssueInvoiceForAAsync()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var customers = await client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+        var products = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+
+        var invoice = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customers!.Items[0].Id,
+            items = new[] { new { productId = products!.Items[0].Id, quantity = 1m } },
+            discount = 0m,
+            tax = 0m,
+        });
+        invoice.EnsureSuccessStatusCode();
+        var created = await invoice.Content.ReadFromJsonAsync<InvoiceDetailDto>(TestAuth.JsonOptions);
+
+        await client.PostAsync($"/api/invoices/{created!.Id}/issue", null);
+
+        return (client, created.Id);
+    }
+
+    [Fact]
+    public async Task AdminB_ListsInvoices_DoesNotSeeCompanyAInvoices()
+    {
+        var (_, companyAInvoiceId) = await CreateAndIssueInvoiceForAAsync();
+
+        var clientB = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(token);
+
+        var invoices = await clientB.GetFromJsonAsync<PagedResult<InvoiceListItemDto>>("/api/invoices", TestAuth.JsonOptions);
+        invoices!.Items.Should().NotContain(i => i.Id == companyAInvoiceId);
+    }
+
+    [Fact]
+    public async Task AdminB_CannotReadCompanyAInvoiceById_ReturnsNotFound()
+    {
+        var (_, companyAInvoiceId) = await CreateAndIssueInvoiceForAAsync();
+
+        var clientB = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(token);
+
+        var response = await clientB.GetAsync($"/api/invoices/{companyAInvoiceId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AdminB_CannotPayCompanyAInvoice_ReturnsNotFound()
+    {
+        var (_, companyAInvoiceId) = await CreateAndIssueInvoiceForAAsync();
+
+        var clientB = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(token);
+
+        var response = await clientB.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId = companyAInvoiceId,
+            amount = 100m,
+            paymentMethod = "Cash",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AdminA_CannotUseCompanyBCustomerInInvoice()
+    {
+        var clientB = _factory.CreateClient();
+        var tokenB = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(tokenB);
+        var customersB = await clientB.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+        var companyBCustomerId = customersB!.Items[0].Id;
+
+        var clientA = _factory.CreateClient();
+        var tokenA = await TestAuth.LoginAsync(clientA, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        clientA.WithToken(tokenA);
+        var productsA = await clientA.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+
+        var response = await clientA.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = companyBCustomerId,
+            items = new[] { new { productId = productsA!.Items[0].Id, quantity = 1m } },
+            discount = 0m, tax = 0m,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AdminA_CannotUseCompanyBProductInInvoice()
+    {
+        var clientB = _factory.CreateClient();
+        var tokenB = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(tokenB);
+        var productsB = await clientB.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+        var companyBProductId = productsB!.Items[0].Id;
+
+        var clientA = _factory.CreateClient();
+        var tokenA = await TestAuth.LoginAsync(clientA, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        clientA.WithToken(tokenA);
+        var customersA = await clientA.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+
+        var response = await clientA.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customersA!.Items[0].Id,
+            items = new[] { new { productId = companyBProductId, quantity = 1m } },
+            discount = 0m, tax = 0m,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+}
+using System.Net;
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.Products;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.MultiTenancy;
+
+[Collection("TestApi")]
+public class ProductsIsolationTests
+{
+    private readonly TestWebApplicationFactory _factory;
+
+    public ProductsIsolationTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    [Fact]
+    public async Task AdminA_ListsProducts_SeesOnlyCompanyA()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+
+        paged!.TotalCount.Should().Be(3);
+        paged.Items.Select(p => p.Name).Should().BeEquivalentTo(
+            new[] { "iPhone 15", "AirPods Pro", "iPad Air" });
+    }
+
+    [Fact]
+    public async Task AdminB_ListsProducts_SeesOnlyCompanyB()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+
+        paged!.TotalCount.Should().Be(2);
+        paged.Items.Select(p => p.Name).Should().BeEquivalentTo(
+            new[] { "Samsung S24", "Galaxy Buds" });
+    }
+
+    [Fact]
+    public async Task AdminA_CannotReadCompanyBProduct_ReturnsNotFound()
+    {
+        var clientB = _factory.CreateClient();
+        var tokenB = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(tokenB);
+        var companyBProducts = await clientB.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+        var companyBProductId = companyBProducts!.Items[0].Id;
+
+        var clientA = _factory.CreateClient();
+        var tokenA = await TestAuth.LoginAsync(clientA, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        clientA.WithToken(tokenA);
+
+        var response = await clientA.GetAsync($"/api/products/{companyBProductId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AdminA_CannotCreateProductInCompanyB_BySettingDtoCompanyId()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var response = await client.PostAsJsonAsync("/api/products", new
+        {
+            name = "Sneaky Product",
+            sku = $"SNEAK-{Guid.NewGuid():N}",
+            sellingPrice = 100m,
+            minimumStock = 1m,
+            companyId = TestConstants.CompanyB,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var created = await response.Content.ReadFromJsonAsync<ProductDetailDto>(TestAuth.JsonOptions);
+        created!.CompanyId.Should().Be(TestConstants.CompanyA,
+            "DTO CompanyId must be ignored for non-SA callers");
+    }
+
+    [Fact]
+    public async Task AdminA_CannotSpoofXCompanyIdHeader_ToSeeCompanyB()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token).WithCompany(TestConstants.CompanyB);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+
+        paged!.TotalCount.Should().Be(3, "X-Company-Id must be ignored for non-SA users");
+        paged.Items.Select(p => p.Name).Should().BeEquivalentTo(
+            new[] { "iPhone 15", "AirPods Pro", "iPad Air" });
+    }
+
+    [Fact]
+    public async Task Employee_CannotCreateProduct_ReturnsForbidden()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var response = await client.PostAsJsonAsync("/api/products", new
+        {
+            name = "Employee Product",
+            sku = $"EMP-{Guid.NewGuid():N}",
+            sellingPrice = 10m,
+            minimumStock = 0m,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}
+using System.Net;
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.Customers;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.MultiTenancy;
+
+[Collection("TestApi")]
+public class CustomersIsolationTests
+{
+    private readonly TestWebApplicationFactory _factory;
+    public CustomersIsolationTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    [Fact]
+    public async Task AdminA_ListsCustomers_SeesOnlyOwnCompany()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+
+        paged!.TotalCount.Should().Be(2);
+        var mohameds = paged.Items.Where(c => c.Name == "Mohamed Ahmed").ToList();
+        mohameds.Should().HaveCount(1);
+        paged.Items.Should().NotContain(c => c.Name == "Khaled Ibrahim");
+    }
+
+    [Fact]
+    public async Task AdminA_CannotReadCompanyBCustomer_ReturnsNotFound()
+    {
+        var clientB = _factory.CreateClient();
+        var tokenB = await TestAuth.LoginAsync(clientB, TestConstants.AdminBEmail, TestConstants.DemoPassword);
+        clientB.WithToken(tokenB);
+        var customersB = await clientB.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+        var companyBCustomerId = customersB!.Items[0].Id;
+
+        var clientA = _factory.CreateClient();
+        var tokenA = await TestAuth.LoginAsync(clientA, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        clientA.WithToken(tokenA);
+
+        var response = await clientA.GetAsync($"/api/customers/{companyBCustomerId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Employee_CannotCreateCustomer_ReturnsForbidden()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var response = await client.PostAsJsonAsync("/api/customers", new
+        {
+            name = "Employee-Added",
+            phone = $"0100{Random.Shared.Next(10000000, 99999999)}",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}
+using System.Net;
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.Users;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.MultiTenancy;
+
+[Collection("TestApi")]
+public class UsersIsolationTests
+{
+    private readonly TestWebApplicationFactory _factory;
+    public UsersIsolationTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    [Fact]
+    public async Task AdminA_ListsUsers_SeesOnlyCompanyA()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<UserListItemDto>>("/api/users", TestAuth.JsonOptions);
+
+        paged!.TotalCount.Should().Be(6);
+        paged.Items.Should().AllSatisfy(u => u.Email.Should().EndWith("@companya.com"));
+    }
+
+    [Fact]
+    public async Task AdminA_CannotReadAdminB_ReturnsNotFound()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var adminBId = Guid.Parse("b1111111-1111-1111-1111-111111111111");
+        var response = await client.GetAsync($"/api/users/{adminBId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task AdminA_CannotCreateEmployeeInCompanyB()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var email = $"sneaky-{Guid.NewGuid():N}@companyb.com";
+        var response = await client.PostAsJsonAsync("/api/users", new
+        {
+            fullName = "Sneaky Employee",
+            email,
+            password = "Test!1234",
+            role = "Employee",
+            companyId = TestConstants.CompanyB,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Employee_CannotListUsers_ReturnsForbidden()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var response = await client.GetAsync("/api/users");
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.ActivityLogs;
+using DomCoreERP.Core.DTOS.Products;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.MultiTenancy;
+
+[Collection("TestApi")]
+public class SuperAdminWorkspaceTests
+{
+    private readonly TestWebApplicationFactory _factory;
+    public SuperAdminWorkspaceTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    private async Task<HttpClient> SuperAdminClientAsync()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(
+            client, TestConstants.SuperAdminEmail, TestConstants.SuperAdminPassword);
+        return client.WithToken(token);
+    }
+
+    [Fact]
+    public async Task SuperAdmin_NoHeader_SeesAllProducts()
+    {
+        var client = await SuperAdminClientAsync();
+        var paged = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>(
+            "/api/products?pageSize=100", TestAuth.JsonOptions);
+
+        paged!.Items.Select(p => p.Name).Should().Contain(
+            new[] { "iPhone 15", "AirPods Pro", "iPad Air", "Samsung S24", "Galaxy Buds" });
+    }
+
+    [Fact]
+    public async Task SuperAdmin_HeaderCompanyA_SeesOnlyCompanyA()
+    {
+        var client = await SuperAdminClientAsync();
+        client.WithCompany(TestConstants.CompanyA);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>(
+            "/api/products?pageSize=100", TestAuth.JsonOptions);
+
+        var names = paged!.Items.Select(p => p.Name).ToList();
+        names.Should().Contain(new[] { "iPhone 15", "AirPods Pro", "iPad Air" });
+        names.Should().NotContain(new[] { "Samsung S24", "Galaxy Buds" });
+    }
+
+    [Fact]
+    public async Task SuperAdmin_HeaderCompanyB_SeesOnlyCompanyB()
+    {
+        var client = await SuperAdminClientAsync();
+        client.WithCompany(TestConstants.CompanyB);
+
+        var paged = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>(
+            "/api/products?pageSize=100", TestAuth.JsonOptions);
+
+        paged!.TotalCount.Should().Be(2);
+        paged.Items.Select(p => p.Name).Should().BeEquivalentTo(
+            new[] { "Samsung S24", "Galaxy Buds" });
+    }
+
+    [Fact]
+public async Task SuperAdmin_InsideWorkspace_PreservesRealActorInActivityLog()
+{
+    var client = await SuperAdminClientAsync();
+    client.WithCompany(TestConstants.CompanyA);
+
+    var uniqueName = $"Workspace Test Product {Guid.NewGuid():N}";
+    var response = await client.PostAsJsonAsync("/api/products", new
+    {
+        name = uniqueName,
+        sku = $"WS-{Guid.NewGuid():N}",
+        sellingPrice = 10m,
+        minimumStock = 1m,
+    });
+    response.EnsureSuccessStatusCode();
+
+    var created = await response.Content.ReadFromJsonAsync<ProductDetailDto>(TestAuth.JsonOptions);
+
+    // Query by EntityId directly — bypasses pagination AND filters to exactly the target
+    var logs = await client.GetFromJsonAsync<PagedResult<ActivityLogDto>>(
+        $"/api/activity-logs?entityId={created!.Id}",
+        TestAuth.JsonOptions);
+
+    var entry = logs!.Items.FirstOrDefault();
+
+    entry.Should().NotBeNull(
+        $"created.Id={created.Id}, created.CompanyId={created.CompanyId}, " +
+        $"TotalCount={logs.TotalCount}, returned={logs.Items.Count}. " +
+        $"If TotalCount=0, the log was never written; if TotalCount>0 but returned=0, " +
+        $"the tenant filter is blocking it.");
+
+    entry!.ActorRole.Should().Be("SUPERADMIN",
+        "activity log must record the real actor's role, never the workspace's admin role");
+    entry.ActorName.Should().Be("Omar Abdo");
+    entry.CompanyId.Should().Be(TestConstants.CompanyA,
+        "the log entry's company is the affected tenant");
+}
+
+    [Fact]
+    public async Task CompanyAdmin_CannotSeeSystemWideLogs()
+    {
+        var sa = await SuperAdminClientAsync();
+        await sa.PostAsJsonAsync("/api/companies", new
+        {
+            name = $"SystemLogTest-{Guid.NewGuid():N}",
+        });
+
+        var adminClient = _factory.CreateClient();
+        var adminToken = await TestAuth.LoginAsync(
+            adminClient, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        adminClient.WithToken(adminToken);
+
+        var logs = await adminClient.GetFromJsonAsync<PagedResult<ActivityLogDto>>(
+            "/api/activity-logs?entityType=Company", TestAuth.JsonOptions);
+
+        logs!.Items.Should().NotContain(l => l.CompanyId == null,
+            "system-wide logs (CompanyId = null) are SuperAdmin-only");
+    }
+}
+// <auto-generated/>
+global using global::System;
+global using global::System.Collections.Generic;
+global using global::System.IO;
+global using global::System.Linq;
+global using global::System.Net.Http;
+global using global::System.Threading;
+global using global::System.Threading.Tasks;
+global using global::Xunit;
+//------------------------------------------------------------------------------
+// <auto-generated>
+//     This code was generated by a tool.
+//
+//     Changes to this file may cause incorrect behavior and will be lost if
+//     the code is regenerated.
+// </auto-generated>
+//------------------------------------------------------------------------------
+
+using System;
+using System.Reflection;
+
+[assembly: System.Reflection.AssemblyCompanyAttribute("DomCoreERP.Tests")]
+[assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
+[assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b2ef243f0083c45b1ff245d0b1820df7b15f0a66")]
+[assembly: System.Reflection.AssemblyProductAttribute("DomCoreERP.Tests")]
+[assembly: System.Reflection.AssemblyTitleAttribute("DomCoreERP.Tests")]
+[assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
+
+// Generated by the MSBuild WriteCodeFragment class.
+
+// <autogenerated />
+using System;
+using System.Reflection;
+[assembly: global::System.Runtime.Versioning.TargetFrameworkAttribute(".NETCoreApp,Version=v9.0", FrameworkDisplayName = ".NET 9.0")]
+using System.Net;
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.Customers;
+using DomCoreERP.Core.DTOS.Inventory;
+using DomCoreERP.Core.DTOS.Invoices;
+using DomCoreERP.Core.DTOS.Products;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.BusinessLogic;
+
+[Collection("TestApi")]
+public class InvoiceTests
+{
+    private readonly TestWebApplicationFactory _factory;
+    public InvoiceTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    private async Task<(HttpClient client, ProductListItemDto product, CustomerListItemDto customer)> SetupAsync()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var products = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+        var customers = await client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+
+        return (client, products!.Items[0], customers!.Items[0]);
+    }
+
+    [Fact]
+    public async Task CreateDraft_CalculatesTotalsCorrectly()
+    {
+        var (client, product, customer) = await SetupAsync();
+
+        var response = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customer.Id,
+            items = new[] { new { productId = product.Id, quantity = 2m } },
+            discount = 50m,
+            tax = 25m,
+        });
+        response.EnsureSuccessStatusCode();
+
+        var invoice = await response.Content.ReadFromJsonAsync<InvoiceDetailDto>(TestAuth.JsonOptions);
+        var expectedSubtotal = product.SellingPrice * 2;
+        invoice!.Subtotal.Should().Be(expectedSubtotal);
+        invoice.Total.Should().Be(expectedSubtotal - 50m + 25m);
+        invoice.PaidAmount.Should().Be(0m);
+        invoice.RemainingAmount.Should().Be(invoice.Total);
+        invoice.Status.Should().Be(DomCoreERP.Core.Enums.InvoiceStatus.Draft);
+    }
+
+    [Fact]
+    public async Task CreateDraft_DoesNotDeductStock()
+    {
+        var (client, product, customer) = await SetupAsync();
+
+        var stockBefore = await client.GetFromJsonAsync<StockDto>($"/api/inventory/stock/{product.Id}", TestAuth.JsonOptions);
+
+        await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customer.Id,
+            items = new[] { new { productId = product.Id, quantity = 1m } },
+            discount = 0m, tax = 0m,
+        });
+
+        var stockAfter = await client.GetFromJsonAsync<StockDto>($"/api/inventory/stock/{product.Id}", TestAuth.JsonOptions);
+        stockAfter!.CurrentStock.Should().Be(stockBefore!.CurrentStock);
+    }
+
+    [Fact]
+    public async Task IssueInvoice_DeductsStock()
+    {
+        var (client, product, customer) = await SetupAsync();
+        var stockBefore = await client.GetFromJsonAsync<StockDto>($"/api/inventory/stock/{product.Id}", TestAuth.JsonOptions);
+
+        var draft = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customer.Id,
+            items = new[] { new { productId = product.Id, quantity = 2m } },
+            discount = 0m, tax = 0m,
+        });
+        var created = await draft.Content.ReadFromJsonAsync<InvoiceDetailDto>(TestAuth.JsonOptions);
+
+        await client.PostAsync($"/api/invoices/{created!.Id}/issue", null);
+
+        var stockAfter = await client.GetFromJsonAsync<StockDto>($"/api/inventory/stock/{product.Id}", TestAuth.JsonOptions);
+        stockAfter!.CurrentStock.Should().Be(stockBefore!.CurrentStock - 2m);
+    }
+
+    [Fact]
+    public async Task CreateDraft_RejectsQuantityOverStock()
+    {
+        var (client, product, customer) = await SetupAsync();
+
+        var response = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customer.Id,
+            items = new[] { new { productId = product.Id, quantity = 99999m } },
+            discount = 0m, tax = 0m,
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CancelIssuedInvoice_RestoresStock()
+    {
+        var (client, product, customer) = await SetupAsync();
+        var stockBefore = (await client.GetFromJsonAsync<StockDto>(
+            $"/api/inventory/stock/{product.Id}", TestAuth.JsonOptions))!.CurrentStock;
+
+        var draft = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customer.Id,
+            items = new[] { new { productId = product.Id, quantity = 2m } },
+            discount = 0m, tax = 0m,
+        });
+        var created = await draft.Content.ReadFromJsonAsync<InvoiceDetailDto>(TestAuth.JsonOptions);
+
+        (await client.PostAsync($"/api/invoices/{created!.Id}/issue", null)).EnsureSuccessStatusCode();
+
+        var adminClient = _factory.CreateClient();
+        var adminToken = await TestAuth.LoginAsync(adminClient, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        adminClient.WithToken(adminToken);
+        (await adminClient.PostAsync($"/api/invoices/{created.Id}/cancel", null)).EnsureSuccessStatusCode();
+
+        var stockAfter = await client.GetFromJsonAsync<StockDto>($"/api/inventory/stock/{product.Id}", TestAuth.JsonOptions);
+        stockAfter!.CurrentStock.Should().Be(stockBefore);
+    }
+}
+using System.Net;
+using System.Net.Http.Json;
+using DomCoreERP.Core.DTOS.Customers;
+using DomCoreERP.Core.DTOS.Invoices;
+using DomCoreERP.Core.DTOS.Products;
+using DomCoreERP.Core.Enums;
+using DomCoreERP.Core.Pagination;
+using DomCoreERP.Tests.Fixture;
+using DomCoreERP.Tests.Helpers;
+using FluentAssertions;
+
+namespace DomCoreERP.Tests.BusinessLogic;
+
+[Collection("TestApi")]
+public class PaymentTests
+{
+    private readonly TestWebApplicationFactory _factory;
+    public PaymentTests(TestWebApplicationFactory factory) => _factory = factory;
+
+    private async Task<(HttpClient client, Guid invoiceId, decimal total)> SetupIssuedInvoiceAsync()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var products = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+        var customers = await client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+
+        var draft = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customers!.Items[0].Id,
+            items = new[] { new { productId = products!.Items[0].Id, quantity = 1m } },
+            discount = 0m, tax = 0m,
+        });
+        var created = await draft.Content.ReadFromJsonAsync<InvoiceDetailDto>(TestAuth.JsonOptions);
+        await client.PostAsync($"/api/invoices/{created!.Id}/issue", null);
+
+        return (client, created.Id, created.Total);
+    }
+
+    [Fact]
+    public async Task PartialPayment_UpdatesBalancesAndStatus()
+    {
+        var (client, invoiceId, total) = await SetupIssuedInvoiceAsync();
+        var partial = Math.Round(total / 2, 2);
+
+        await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId, amount = partial, paymentMethod = "Cash",
+        });
+
+        var invoice = await client.GetFromJsonAsync<InvoiceDetailDto>($"/api/invoices/{invoiceId}", TestAuth.JsonOptions);
+        invoice!.PaidAmount.Should().Be(partial);
+        invoice.RemainingAmount.Should().Be(total - partial);
+        invoice.Status.Should().Be(InvoiceStatus.PartiallyPaid);
+    }
+
+    [Fact]
+    public async Task FullPayment_MarksInvoicePaid()
+    {
+        var (client, invoiceId, total) = await SetupIssuedInvoiceAsync();
+
+        await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId, amount = total, paymentMethod = "Cash",
+        });
+
+        var invoice = await client.GetFromJsonAsync<InvoiceDetailDto>($"/api/invoices/{invoiceId}", TestAuth.JsonOptions);
+        invoice!.PaidAmount.Should().Be(total);
+        invoice.RemainingAmount.Should().Be(0m);
+        invoice.Status.Should().Be(InvoiceStatus.Paid);
+    }
+
+    [Fact]
+    public async Task Overpayment_RejectedWith400()
+    {
+        var (client, invoiceId, total) = await SetupIssuedInvoiceAsync();
+
+        var response = await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId, amount = total + 1m, paymentMethod = "Cash",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CannotPayDraftInvoice_Returns400()
+    {
+        var client = _factory.CreateClient();
+        var token = await TestAuth.LoginAsync(client, TestConstants.EmployeeAEmail, TestConstants.DemoPassword);
+        client.WithToken(token);
+
+        var products = await client.GetFromJsonAsync<PagedResult<ProductListItemDto>>("/api/products", TestAuth.JsonOptions);
+        var customers = await client.GetFromJsonAsync<PagedResult<CustomerListItemDto>>("/api/customers", TestAuth.JsonOptions);
+
+        var draft = await client.PostAsJsonAsync("/api/invoices", new
+        {
+            customerId = customers!.Items[0].Id,
+            items = new[] { new { productId = products!.Items[0].Id, quantity = 1m } },
+            discount = 0m, tax = 0m,
+        });
+        var created = await draft.Content.ReadFromJsonAsync<InvoiceDetailDto>(TestAuth.JsonOptions);
+
+        var response = await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId = created!.Id, amount = 100m, paymentMethod = "Cash",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task CannotCancelInvoiceWithPayments()
+    {
+        var (client, invoiceId, total) = await SetupIssuedInvoiceAsync();
+
+        await client.PostAsJsonAsync("/api/payments", new
+        {
+            invoiceId, amount = Math.Round(total / 2, 2), paymentMethod = "Cash",
+        });
+
+        var adminClient = _factory.CreateClient();
+        var adminToken = await TestAuth.LoginAsync(adminClient, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+        adminClient.WithToken(adminToken);
+
+        var response = await adminClient.PostAsync($"/api/invoices/{invoiceId}/cancel", null);
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+}
