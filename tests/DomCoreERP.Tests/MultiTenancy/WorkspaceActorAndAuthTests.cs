@@ -133,4 +133,43 @@ public class WorkspaceActorAndAuthTests
 
         res.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
+    [Fact]
+public async Task AdminA_CannotProbeSAExistenceVia404orForbiddenDifference()
+{
+    var client = _factory.CreateClient();
+    var token = await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+    client.WithToken(token);
+
+    var saId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    var fakeId = Guid.NewGuid();
+
+    var saResponse = await client.PutAsJsonAsync($"/api/users/{saId}",
+        new { fullName = "x", phoneNumber = "0" });
+    var fakeResponse = await client.PutAsJsonAsync($"/api/users/{fakeId}",
+        new { fullName = "x", phoneNumber = "0" });
+
+    // Both must be the SAME status code — otherwise attacker learns which GUIDs exist
+    saResponse.StatusCode.Should().Be(fakeResponse.StatusCode,
+        "response code must not reveal whether a user exists");
+    saResponse.StatusCode.Should().Be(HttpStatusCode.NotFound);
+}
+
+[Fact]
+public async Task Login_CreatesActivityLogWithCorrectRole()
+{
+    var client = _factory.CreateClient();
+    await TestAuth.LoginAsync(client, TestConstants.AdminAEmail, TestConstants.DemoPassword);
+
+    var saClient = _factory.CreateClient();
+    var saToken = await TestAuth.LoginAsync(saClient, TestConstants.SuperAdminEmail, TestConstants.SuperAdminPassword);
+    saClient.WithToken(saToken);
+
+    var logs = await saClient.GetFromJsonAsync<PagedResult<ActivityLogDto>>(
+        "/api/activity-logs?entityType=Auth&action=Login&pageSize=5",
+        TestAuth.JsonOptions);
+
+    logs!.Items.Should().NotBeEmpty("login must be logged per spec");
+    logs.Items.Should().Contain(l => l.ActorRole == "COMPANYADMIN" || l.ActorRole == "CompanyAdmin",
+        "login must record the actor's real role, not 'System'");
+}
 }

@@ -13,5 +13,6 @@ public interface IActivityLogger
         Guid? entityId,
         string? description,
         Guid? companyId = null,
-        Guid? actorUserId = null);
+        Guid? actorUserId = null,
+        string? actorRole = null);
 }

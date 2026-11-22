@@ -21,7 +21,9 @@ public class ActivityLogger : IActivityLogger
         Guid? entityId,
         string? description,
         Guid? companyId = null,
-        Guid? actorUserId = null)
+        Guid? actorUserId = null,
+        string? actorRole = null)
+
     {
         // Allow explicit override (e.g., login failures where we know the target user
         // but the caller is unauthenticated)
@@ -33,7 +35,7 @@ public class ActivityLogger : IActivityLogger
         {
             Id = Guid.NewGuid(),
             ActorUserId = actor.Value,
-            ActorRole = _currentUser.Role ?? "System",   // SA workspace: role stays "SuperAdmin"
+            ActorRole = actorRole ?? _currentUser.Role ?? "System",  
             CompanyId = companyId ?? _currentUser.ResolvedCompanyId,
             Action = action,
             EntityType = entityType,

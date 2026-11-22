@@ -210,9 +210,12 @@ if (existing)
         if (user is null)
             throw new NotFoundException("User not found.");
 
-        // CompanyAdmin can only edit users in their own company
-        if (!_currentUser.IsSuperAdmin && user.CompanyId != _currentUser.CompanyId)
-            throw new ForbiddenException("Cannot modify users outside your company.");
+if (!_currentUser.IsSuperAdmin)
+{
+    // SA and cross-tenant users are invisible, not forbidden
+    if (user.CompanyId is null || user.CompanyId != _currentUser.CompanyId)
+        throw new NotFoundException("User not found.");
+}
 
         user.FullName = dto.FullName;
         user.PhoneNumber = dto.PhoneNumber;
@@ -239,8 +242,12 @@ if (existing)
         if (user.Id == _currentUser.UserId)
             throw new ApiException("Cannot deactivate yourself.", 400);
 
-        if (!_currentUser.IsSuperAdmin && user.CompanyId != _currentUser.CompanyId)
-            throw new ForbiddenException("Cannot deactivate users outside your company.");
+        if (!_currentUser.IsSuperAdmin)
+{
+    // SA and cross-tenant users are invisible, not forbidden
+    if (user.CompanyId is null || user.CompanyId != _currentUser.CompanyId)
+        throw new NotFoundException("User not found.");
+}
 
         // Never allow deactivating the Super Admin (there's only one)
         var roles = await _userManager.GetRolesAsync(user);
@@ -275,9 +282,12 @@ if (existing)
         var user = await _uow.Repository<User>().GetByIdAsync(id);
         if (user is null)
             throw new NotFoundException("User not found.");
-
-        if (!_currentUser.IsSuperAdmin && user.CompanyId != _currentUser.CompanyId)
-            throw new ForbiddenException("Cannot activate users outside your company.");
+if (!_currentUser.IsSuperAdmin)
+{
+    // SA and cross-tenant users are invisible, not forbidden
+    if (user.CompanyId is null || user.CompanyId != _currentUser.CompanyId)
+        throw new NotFoundException("User not found.");
+}
 
         user.IsActive = true;
         _activityLogger.Log(

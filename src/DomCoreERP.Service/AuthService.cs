@@ -76,12 +76,13 @@ public class AuthService : IAuthService
         user.LastLoginAt = DateTime.UtcNow;
         
         _activityLogger.Log(
-            ActivityActions.Login,
-            ActivityEntityTypes.Auth,
-            user.Id,
-            $"Successful login: {user.Email}",
-            companyId: user.CompanyId,
-            actorUserId: user.Id); 
+    ActivityActions.Login,
+    ActivityEntityTypes.Auth,
+    user.Id,
+    $"Successful login: {user.Email}",
+    companyId: user.CompanyId,
+    actorUserId: user.Id,
+    actorRole: roles.FirstOrDefault());   
 
         await _uow.CompleteAsync();
 
