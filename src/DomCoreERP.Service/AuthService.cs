@@ -164,27 +164,30 @@ public class AuthService : IAuthService
     };
 }
 
-    public async Task LogoutAsync(string refreshToken)
-    {
-        var token = await _uow.Repository<RefreshToken>().GetEntityByConditionAsync(
-            r => r.Token == refreshToken);
+  public async Task LogoutAsync(string refreshToken)
+{
+    var token = await _uow.Context.Set<RefreshToken>()
+        .IgnoreQueryFilters()
+        .Include(r => r.User)
+        .FirstOrDefaultAsync(r => r.Token == refreshToken);
 
-        if (token is null || token.RevokedAt is not null)
-            return;   // idempotent — already revoked/unknown is OK
+    if (token is null || token.RevokedAt is not null)
+        return; // idempotent — already revoked/unknown is OK
 
-        token.RevokedAt = DateTime.UtcNow;
-        token.RevokedReason = "Logout";
-        _uow.Repository<RefreshToken>().Update(token);
-        
-        _activityLogger.Log(
-            ActivityActions.Logout,
-            ActivityEntityTypes.Auth,
-            token.UserId,
-            $"User logged out",
-            actorUserId: token.UserId,companyId:_currentUser.CompanyId);
+    token.RevokedAt = DateTime.UtcNow;
+    token.RevokedReason = "Logout";
+    _uow.Repository<RefreshToken>().Update(token);
 
-        await _uow.CompleteAsync();
-    }
+    _activityLogger.Log(
+        ActivityActions.Logout,
+        ActivityEntityTypes.Auth,
+        token.UserId,
+        "User logged out",
+        actorUserId: token.UserId,
+        companyId: token.User.CompanyId);
+
+    await _uow.CompleteAsync();
+}
 
     public async Task<UserProfileDto> GetCurrentUserAsync()
     {

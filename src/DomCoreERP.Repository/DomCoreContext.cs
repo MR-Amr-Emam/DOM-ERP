@@ -60,8 +60,9 @@ public class DomCoreContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>
 
         // User has nullable CompanyId — SuperAdmin has none
         builder.Entity<User>().HasQueryFilter(u =>
-            (_currentUser.IsSuperAdmin && _currentUser.ResolvedCompanyId == null)
-            || u.CompanyId == (_currentUser.ResolvedCompanyId ?? _currentUser.CompanyId));
+    (_currentUser.IsSuperAdmin && _currentUser.ResolvedCompanyId == null) // Clause 1
+    || u.CompanyId == (_currentUser.ResolvedCompanyId ?? _currentUser.CompanyId) // Clause 2
+    || u.CompanyId == null); // Clause 3 , when joining so the row is not disapper when im super admin 
 
         // ActivityLog has nullable CompanyId — system-wide logs (null) only visible to SA
         builder.Entity<ActivityLog>().HasQueryFilter(a =>

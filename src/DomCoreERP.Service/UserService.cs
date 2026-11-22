@@ -35,6 +35,12 @@ public class UserService : IUserService
         //   Emp  → only their company (they can't manage, controller enforces that)
        var query = _uow.Context.Set<User>().AsNoTracking();
 
+       if (!_currentUser.IsSuperAdmin || _currentUser.ResolvedCompanyId.HasValue)
+{
+    var targetCompanyId = _currentUser.ResolvedCompanyId ?? _currentUser.CompanyId;
+    query = query.Where(u => u.CompanyId == targetCompanyId); // so i execule the Super Admin that return from users 
+}
+
         // ── Role filter (join through UserRoles) ──
         if (!string.IsNullOrWhiteSpace(filter.Role))
         {
@@ -95,14 +101,22 @@ public class UserService : IUserService
         };
     }
 
-    public async Task<UserDetailDto> GetByIdAsync(Guid id)
-    {
-        var user = await _uow.Repository<User>().GetByIdAsync(id, asNoTracking: true);
-        if (user is null)
-            throw new NotFoundException("User not found.");
+   public async Task<UserDetailDto> GetByIdAsync(Guid id)
+{
+    var user = await _uow.Repository<User>().GetByIdAsync(id, asNoTracking: true);
+    if (user is null)
+        throw new NotFoundException("User not found.");
 
-        return await ToDetailAsync(user);
-    }
+    // Platform users (CompanyId == null) are not part of any tenant workspace
+    if (!_currentUser.IsSuperAdmin && user.CompanyId is null)
+        throw new NotFoundException("User not found.");
+
+    // If SuperAdmin is scoped to a specific workspace, keep user lookups inside that workspace
+    if (_currentUser.ResolvedCompanyId.HasValue && user.CompanyId != _currentUser.ResolvedCompanyId.Value)
+        throw new NotFoundException("User not found.");
+
+    return await ToDetailAsync(user);
+}
 
     public async Task<UserDetailDto> CreateAsync(CreateUserDto dto)
     {
@@ -111,6 +125,8 @@ public class UserService : IUserService
         // Validate role hierarchy
         string targetRole;
         Guid? targetCompanyId;
+
+        dto.Role = dto.Role.ToUpperInvariant();
 
         if (_currentUser.IsSuperAdmin)
         {
@@ -136,14 +152,20 @@ public class UserService : IUserService
             if (dto.Role != Roles.Employee)
                 throw new ForbiddenException("CompanyAdmin can only create Employees.");
 
+                if (dto.CompanyId.HasValue && dto.CompanyId.Value != _currentUser.CompanyId)
+                    throw new ForbiddenException("Cannot create users in another company.");
+
             targetRole = Roles.Employee;
             targetCompanyId = _currentUser.CompanyId!.Value;
         }
 
-        // Email uniqueness (UserManager will also check, but explicit is clearer)
-        var existing = await _userManager.FindByEmailAsync(dto.Email);
-        if (existing is not null)
-            throw new ConflictException("Email already registered.");
+var normalizedEmail = _userManager.NormalizeEmail(dto.Email);
+var existing = await _userManager.Users
+    .IgnoreQueryFilters()
+    .AnyAsync(u => u.NormalizedEmail == normalizedEmail);
+
+if (existing)
+    throw new ConflictException("Email already registered.");
 
         var user = new User
         {
