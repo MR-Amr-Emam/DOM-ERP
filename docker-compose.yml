@@ -1,0 +1,52 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: domerp-sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "DomCore!Pass123"
+      MSSQL_PID: "Developer"
+    ports:
+      - "1433:1433"
+    volumes:
+      - sqlserver_data:/var/opt/mssql
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "/opt/mssql-tools18/bin/sqlcmd -S tcp:localhost,1433 -U sa -P 'DomCore!Pass123' -C -Q 'SELECT 1' || exit 1"
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 60s
+    restart: unless-stopped
+
+  api:
+    build: .
+    container_name: domerp-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=DomCoreERP;User Id=sa;Password=DomCore!Pass123;TrustServerCertificate=True"
+      JWT__IssuerIP: "DomCoreERP"
+      JWT__AudienceIP: "DomCoreERP.Frontend"
+      JWT__SecretKey: "DomCore-Erp-Demo-Jwt-Secret-Key-2026-For-Local-Testing-Only-Change-In-Production"
+      JWT__DurationInMinutes: "30"
+      JWT__RefreshTokenDays: "7"
+      Seed__SuperAdmin__Email: "omar@domcore.com"
+      Seed__SuperAdmin__Password: "Omar!123"
+      Seed__SuperAdmin__FullName: "Omar Abdo"
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "false"
+      DOTNET_EnableDiagnostics: "0"
+      Seed__DemoPassword: "Demo!123"
+      APIBaseUrl: "http://localhost:8000"
+      FrontBaseUrl: "http://localhost:4200"
+      Serilog__MinimumLevel__Override__Microsoft__EntityFrameworkCore__Database__Command: "Information"
+    ports:
+      - "8000:8080"
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  sqlserver_data:
+    driver: local

@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/.vs/
+**/.git/
+**/.idea/
+**/tests/
+**/appsettings.Development.json
+**/appsettings.Local.json
+*.md
+!README.md
+docker-compose.yml
+Dockerfile
+.dockerignore

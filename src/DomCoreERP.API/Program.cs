@@ -94,8 +94,28 @@ public class Program
         
         var app = builder.Build();
         
+// Retry DB connection — SQL Server container may not be TCP-ready
+// the instant its healthcheck passes. Retry up to 30 times (2.5 min).
+var startupAttempts = 0;
+while (true)
+{
+    try
+    {
         await app.UpdateDatabaseAsync();
-
+        break;
+    }
+    catch (Exception ex) when (
+        startupAttempts < 30 &&
+        (ex.Message.Contains("Could not open a connection") ||
+         ex.Message.Contains("network-related") ||
+         ex.Message.Contains("Login failed")))
+    {
+        startupAttempts++;
+        Console.WriteLine(
+            $"[STARTUP] DB not ready (attempt {startupAttempts}/30): {ex.Message}");
+        await Task.Delay(TimeSpan.FromSeconds(5));
+    }
+}
         app.UseMiddleware<ExceptionMiddleWare>(); // custom MiddleWare
 
         if (app.Environment.IsDevelopment())
