@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
-
+/*hello world*/
 public class Program
 {
     public static async Task Main(string[] args)
