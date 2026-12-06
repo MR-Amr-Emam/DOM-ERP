@@ -9,7 +9,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 
-/*hello world*/
 public class Program
 {
     public static async Task Main(string[] args)
@@ -23,7 +22,8 @@ public class Program
             configuration.ReadFrom.Configuration(context.Configuration));
         
         builder.Services.AddApplicationServices(
-            builder.Configuration.GetConnectionString("DefaultConnection"));
+            builder.Configuration.GetConnectionString("DefaultConnection")??""
+            );
 
 
         builder.Services.AddJwtServices();
@@ -45,7 +45,7 @@ public class Program
             {
                 options.AllowAnyHeader();
                 options.AllowAnyMethod();
-                options.WithOrigins(builder.Configuration["FrontBaseUrl"]); // URL for The FrontEnd
+                options.WithOrigins(builder.Configuration["FrontBaseUrl"]??""); // URL for The FrontEnd
                 options.AllowCredentials(); // for SignalR
             });
         });

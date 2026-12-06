@@ -30,6 +30,7 @@
     <ProjectReference Include="..\DomCoreERP.Core\DomCoreERP.Core.csproj" />
     <ProjectReference Include="..\DomCoreERP.Service\DomCoreERP.Service.csproj" />
     <ProjectReference Include="..\DomCoreERP.Repository\DomCoreERP.Repository.csproj" />
+    <ProjectReference Include="..\DomCoreERP.Modules\DomCoreERP.Modules.csproj" />
   </ItemGroup>
 
 </Project>

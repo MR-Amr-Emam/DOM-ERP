@@ -134,7 +134,7 @@ public class UserService : IUserService
                 throw new ForbiddenException("Cannot create SuperAdmin via API.");
 
             if (dto.Role != Roles.CompanyAdmin && dto.Role != Roles.Employee)
-                throw new ApiException($"Invalid role '{dto.Role}'.", 400);
+               throw new ApiException($"Invalid role '{dto.Role}'.", 400);
 
             if (dto.CompanyId is null)
                 throw new ApiException("CompanyId is required when SuperAdmin creates a user.", 400);
@@ -196,7 +196,6 @@ if (existing)
             user.Id,
             $"Created user '{user.FullName}' ({user.Email}) as {targetRole}",
             companyId: targetCompanyId);
-        
         await _uow.CompleteAsync();
         
         return await ToDetailAsync(user);

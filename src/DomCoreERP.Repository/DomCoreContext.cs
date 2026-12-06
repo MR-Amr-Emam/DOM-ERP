@@ -3,8 +3,8 @@ using DomCoreERP.Core.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using DomCoreERP.ModulesEntities;
 
-namespace DomCoreERP.Repository;
 
 public class DomCoreContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>
 {
@@ -28,6 +28,11 @@ public class DomCoreContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>
         base.OnModelCreating(builder);
 
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
+        // accountant modules
+        builder.ApplyConfiguration(new EmployeeConfiguration());
+        builder.ApplyConfigurationsFromAssembly(typeof(MonthlySalaryConfiguration).Assembly);
+
+        
 
         builder.Entity<User>().ToTable("Users");
         builder.Entity<IdentityRole<Guid>>().ToTable("Roles");
@@ -80,4 +85,13 @@ public class DomCoreContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<ActivityLog> ActivityLogs => Set<ActivityLog>();
+
+    //modules
+    public DbSet<AccountantModule> AccountantModules => Set<AccountantModule>();
+    public DbSet<Employee> Employees => Set<Employee>();
+    public DbSet<MonthSalary> MonthSalaries => Set<MonthSalary>();
+
+    public DbSet<TaskManagementModule> TaskManagementModules => Set<TaskManagementModule>();
+    public DbSet<CompanyTask> CompanyTasks => Set<CompanyTask>();
+    public DbSet<TaskReview> TaskReviews => Set<TaskReview>();
 }

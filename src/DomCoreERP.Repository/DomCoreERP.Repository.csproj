@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DomCoreERP.Core\DomCoreERP.Core.csproj" />
+    <ProjectReference Include="..\DomCoreERP.ModulesEntities\DomCoreERP.ModulesEntities.csproj" />
   </ItemGroup>
 
   <ItemGroup>

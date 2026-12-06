@@ -2,6 +2,8 @@ using DomCoreERP.Core;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Repositories;
 using DomCoreERP.Core.Services;
+using DomCoreERP.Modules.Accountant;
+using DomCoreERP.Modules.TaskManagement;
 using DomCoreERP.Repository;
 using DomCoreERP.Repository.DataSeeding;
 using DomCoreERP.Service;
@@ -53,6 +55,12 @@ public static class ApplicationServicesExtension
         services.AddScoped<IActivityLogger, ActivityLogger>();
         services.AddScoped<IActivityLogService, ActivityLogService>();
         services.AddScoped<IDashboardService, DashboardService>();  
+
+        // modules
+        services.AddScoped<IAccountantModuleService, AccountantModuleService>();
+        services.AddScoped<ITaskManagementModuleService, TaskManagementModuleService>();
+
+        
 
 
         
