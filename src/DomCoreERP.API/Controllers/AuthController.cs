@@ -1,7 +1,5 @@
 using DomCoreERP.Core.DTOS.Accounts;
 using DomCoreERP.Core.Services;
-using DomCoreERP.Service;
-
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -17,52 +15,19 @@ public class AuthController : ControllerBase
 
     [HttpPost("login")]
     [AllowAnonymous]
-    public async Task<IActionResult> Login([FromBody] LoginDto dto)
-    {
-        var tokens = await _auth.LoginAsync(dto);
-        Response.Cookies.Append("refreshToken", tokens.RefreshToken,
-        new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = false,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddDays(1),
-            Path = "/api/auth/refresh"
-        });
-        return Ok(tokens);
-    } 
+    public async Task<IActionResult> Login([FromBody] LoginDto dto) 
+        => Ok(await _auth.LoginAsync(dto));
 
     [HttpPost("refresh")]
     [AllowAnonymous]
-    public async Task<IActionResult> Refresh()
-    {
-        var refreshCookie = Request.Cookies["refreshToken"];
-        var tokens = _auth.Refresh(refreshCookie);
-
-        Response.Cookies.Append("refreshToken", tokens.RefreshToken,
-        new CookieOptions
-        {
-            HttpOnly = true,
-            Secure = false,
-            SameSite = SameSiteMode.Strict,
-            Expires = DateTimeOffset.UtcNow.AddDays(1),
-            Path = "api/auth/refresh"
-        });
-        return Ok(tokens);
-    }
+    public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequestDto dto)
+        => Ok(await _auth.RefreshAsync(dto.RefreshToken));
     
 
     [HttpPost("logout")]
     [Authorize]
     public async Task<IActionResult> Logout([FromBody] RefreshTokenRequestDto dto)
     {
-        Response.Cookies.Delete("refreshToken", new CookieOptions
-        {
-            Path = "api/auth/refresh",
-            Secure = false,
-            HttpOnly = true,
-            SameSite = SameSiteMode.Strict
-        });
         await _auth.LogoutAsync(dto.RefreshToken);
         return NoContent();
     }
