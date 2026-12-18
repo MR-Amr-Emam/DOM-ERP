@@ -1,3 +1,5 @@
+using System.Security.Claims;
+
 using DomCoreERP.Core.Entities;
 
 namespace DomCoreERP.Core.Services;
@@ -12,4 +14,6 @@ public interface ITokenService
 {
     AccessTokenResult GenerateAccessToken(User user, IList<string> roles);
     RefreshToken GenerateRefreshToken(Guid userId);
+    string GenerateRefreshTokenStateless(User user, IList<string> roles);
+    ClaimsPrincipal? ValidateRefreshToken(string token);
 }

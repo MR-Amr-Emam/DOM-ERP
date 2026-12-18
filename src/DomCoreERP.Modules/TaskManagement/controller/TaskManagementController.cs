@@ -7,6 +7,7 @@ namespace DomCoreERP.Modules.TaskManagement;
 [ApiController]
 [Authorize(Roles = "SUPERADMIN")]
 [Route("api/task-management")]
+
 public sealed class TaskManagementController : ControllerBase
 {
 	private readonly ITaskManagementModuleService _service;

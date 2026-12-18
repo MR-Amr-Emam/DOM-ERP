@@ -61,6 +61,9 @@ namespace DomCoreERP.Repository.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<Guid?>("PurchasingModuleId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid?>("TaskManagementModuleId")
                         .HasColumnType("uniqueidentifier");
 
@@ -75,6 +78,8 @@ namespace DomCoreERP.Repository.Migrations
                     b.HasIndex("AccountantModuleId");
 
                     b.HasIndex("ActorUserId");
+
+                    b.HasIndex("PurchasingModuleId");
 
                     b.HasIndex("TaskManagementModuleId");
 
@@ -662,6 +667,9 @@ namespace DomCoreERP.Repository.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -683,15 +691,12 @@ namespace DomCoreERP.Repository.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("decimal(18,4)");
 
-                    b.Property<Guid>("companyId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<int>("points")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("companyId")
+                    b.HasIndex("CompanyId")
                         .IsUnique();
 
                     b.ToTable("AccountantModules");
@@ -701,6 +706,9 @@ namespace DomCoreERP.Repository.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("CompanyTmId")
@@ -733,6 +741,8 @@ namespace DomCoreERP.Repository.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CompanyId");
+
                     b.HasIndex("CompanyTmId");
 
                     b.HasIndex("UserId");
@@ -746,6 +756,9 @@ namespace DomCoreERP.Repository.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
@@ -757,6 +770,8 @@ namespace DomCoreERP.Repository.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CompanyId");
+
                     b.HasIndex("userId")
                         .IsUnique();
 
@@ -767,6 +782,9 @@ namespace DomCoreERP.Repository.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
@@ -794,6 +812,8 @@ namespace DomCoreERP.Repository.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CompanyId");
+
                     b.HasIndex("EmployeeId");
 
                     b.ToTable("MonthSalaries");
@@ -803,6 +823,9 @@ namespace DomCoreERP.Repository.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTime>("CreatedAt")
@@ -818,15 +841,12 @@ namespace DomCoreERP.Repository.Migrations
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<Guid>("companyId")
-                        .HasColumnType("uniqueidentifier");
-
                     b.Property<int>("points")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
-                    b.HasIndex("companyId")
+                    b.HasIndex("CompanyId")
                         .IsUnique();
 
                     b.ToTable("TaskManagementModules");
@@ -840,6 +860,9 @@ namespace DomCoreERP.Repository.Migrations
 
                     b.Property<string>("Comment")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid>("CompanyTmId")
                         .HasColumnType("uniqueidentifier");
@@ -858,6 +881,8 @@ namespace DomCoreERP.Repository.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
 
                     b.HasIndex("CompanyTmId");
 
@@ -995,6 +1020,86 @@ namespace DomCoreERP.Repository.Migrations
                     b.ToTable("UserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("PurchasingModule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("InActiveCause")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("points")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId")
+                        .IsUnique();
+
+                    b.ToTable("PurchasingModules");
+                });
+
+            modelBuilder.Entity("PurchasingOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Comment")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("decimal(18,4)");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("PurchaseDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("PurchasingModuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Supplier")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CompanyId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("PurchasingModuleId");
+
+                    b.ToTable("PurchasingOrders");
+                });
+
             modelBuilder.Entity("DomCoreERP.Core.Entities.ActivityLog", b =>
                 {
                     b.HasOne("DomCoreERP.ModulesEntities.AccountantModule", null)
@@ -1011,6 +1116,10 @@ namespace DomCoreERP.Repository.Migrations
                         .WithMany("ActivityLogs")
                         .HasForeignKey("CompanyId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("PurchasingModule", null)
+                        .WithMany("ActivityLogs")
+                        .HasForeignKey("PurchasingModuleId");
 
                     b.HasOne("DomCoreERP.ModulesEntities.TaskManagementModule", null)
                         .WithMany("ActivityLogs")
@@ -1168,7 +1277,7 @@ namespace DomCoreERP.Repository.Migrations
                 {
                     b.HasOne("DomCoreERP.Core.Entities.Company", "company")
                         .WithOne()
-                        .HasForeignKey("DomCoreERP.ModulesEntities.AccountantModule", "companyId")
+                        .HasForeignKey("DomCoreERP.ModulesEntities.AccountantModule", "CompanyId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -1177,6 +1286,12 @@ namespace DomCoreERP.Repository.Migrations
 
             modelBuilder.Entity("DomCoreERP.ModulesEntities.CompanyTask", b =>
                 {
+                    b.HasOne("DomCoreERP.Core.Entities.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("DomCoreERP.ModulesEntities.TaskManagementModule", "CompanyTm")
                         .WithMany("CompanyTasks")
                         .HasForeignKey("CompanyTmId")
@@ -1196,6 +1311,12 @@ namespace DomCoreERP.Repository.Migrations
 
             modelBuilder.Entity("DomCoreERP.ModulesEntities.Employee", b =>
                 {
+                    b.HasOne("DomCoreERP.Core.Entities.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("DomCoreERP.Core.Entities.User", "user")
                         .WithOne()
                         .HasForeignKey("DomCoreERP.ModulesEntities.Employee", "userId")
@@ -1207,6 +1328,12 @@ namespace DomCoreERP.Repository.Migrations
 
             modelBuilder.Entity("DomCoreERP.ModulesEntities.MonthSalary", b =>
                 {
+                    b.HasOne("DomCoreERP.Core.Entities.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("DomCoreERP.ModulesEntities.Employee", "Employee")
                         .WithMany("MonthSalaries")
                         .HasForeignKey("EmployeeId")
@@ -1220,7 +1347,7 @@ namespace DomCoreERP.Repository.Migrations
                 {
                     b.HasOne("DomCoreERP.Core.Entities.Company", "company")
                         .WithOne()
-                        .HasForeignKey("DomCoreERP.ModulesEntities.TaskManagementModule", "companyId")
+                        .HasForeignKey("DomCoreERP.ModulesEntities.TaskManagementModule", "CompanyId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
@@ -1229,6 +1356,12 @@ namespace DomCoreERP.Repository.Migrations
 
             modelBuilder.Entity("DomCoreERP.ModulesEntities.TaskReview", b =>
                 {
+                    b.HasOne("DomCoreERP.Core.Entities.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.HasOne("DomCoreERP.ModulesEntities.TaskManagementModule", "CompanyTm")
                         .WithMany("TaskReviews")
                         .HasForeignKey("CompanyTmId")
@@ -1289,6 +1422,42 @@ namespace DomCoreERP.Repository.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PurchasingModule", b =>
+                {
+                    b.HasOne("DomCoreERP.Core.Entities.Company", "company")
+                        .WithOne()
+                        .HasForeignKey("PurchasingModule", "CompanyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("company");
+                });
+
+            modelBuilder.Entity("PurchasingOrder", b =>
+                {
+                    b.HasOne("DomCoreERP.Core.Entities.Company", null)
+                        .WithMany()
+                        .HasForeignKey("CompanyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("DomCoreERP.Core.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PurchasingModule", "PurchasingModule")
+                        .WithMany("PurchasingOrders")
+                        .HasForeignKey("PurchasingModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+
+                    b.Navigation("PurchasingModule");
+                });
+
             modelBuilder.Entity("DomCoreERP.Core.Entities.Company", b =>
                 {
                     b.Navigation("ActivityLogs");
@@ -1347,6 +1516,13 @@ namespace DomCoreERP.Repository.Migrations
                     b.Navigation("CompanyTasks");
 
                     b.Navigation("TaskReviews");
+                });
+
+            modelBuilder.Entity("PurchasingModule", b =>
+                {
+                    b.Navigation("ActivityLogs");
+
+                    b.Navigation("PurchasingOrders");
                 });
 #pragma warning restore 612, 618
         }

@@ -5,11 +5,9 @@ using DomCoreERP.Core.DTOS.Products;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Enums;
 using DomCoreERP.Core.Exception;
-using DomCoreERP.Core.Extensions;
 using DomCoreERP.Core.Pagination;
 using DomCoreERP.Core.Services;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace DomCoreERP.Service;
 
@@ -223,5 +221,4 @@ public class InventoryService : IInventoryService
         };
     });
 }
-  
 }

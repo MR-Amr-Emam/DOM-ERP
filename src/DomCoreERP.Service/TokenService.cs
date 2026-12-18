@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using DomCoreERP.Core.Config;
+using DomCoreERP.Core.Constants;
 using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Services;
 using Microsoft.Extensions.Options;
@@ -63,4 +64,77 @@ public class TokenService : ITokenService
             CreatedAt = DateTime.UtcNow,
         };
     }
+    public string GenerateRefreshTokenStateless(User user, IList<string> roles)
+    {
+        var claims = new List<Claim>
+        {
+            new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+            new Claim(JwtRegisteredClaimNames.Jti,Guid.NewGuid().ToString()),
+            new Claim("token_type", "refresh"),
+            //custom
+            new(ClaimTypes.Email, user.Email ?? string.Empty),
+            new(ClaimTypes.Name, user.UserName ?? string.Empty),
+            new("companyId", user.CompanyId?.ToString() ?? string.Empty),
+        };
+
+        foreach (var role in roles)
+            claims.Add(new Claim(ClaimTypes.Role, role));
+
+        var key = new SymmetricSecurityKey(
+            Encoding.UTF8.GetBytes(_jwt.SecretKey)
+        );
+
+        var credentials = new SigningCredentials(
+            key,
+            SecurityAlgorithms.HmacSha256Signature
+        );
+
+        var token = new JwtSecurityToken(
+            issuer: _jwt.IssuerIP,
+            audience: "refresh",
+            claims: claims,
+            expires: DateTime.UtcNow.AddDays(1),
+            signingCredentials: credentials
+        );
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    public ClaimsPrincipal? ValidateRefreshToken(string token)
+    {
+        var key = new SymmetricSecurityKey(
+            Encoding.UTF8.GetBytes(_jwt.SecretKey)
+        );
+
+        var validationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer =  _jwt.IssuerIP,
+
+            ValidateAudience = true,
+            ValidAudience = "refresh",
+
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = key,
+
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.Zero
+        };
+
+        try
+        {
+            var principal = new JwtSecurityTokenHandler()
+                .ValidateToken(token, validationParameters, out _);
+
+            if (principal.FindFirst("token_type")?.Value != "refresh")
+                return null;
+
+            return principal;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
 }

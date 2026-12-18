@@ -3,6 +3,7 @@ using DomCoreERP.Core.Entities;
 using DomCoreERP.Core.Repositories;
 using DomCoreERP.Core.Services;
 using DomCoreERP.Modules.Accountant;
+using DomCoreERP.Modules.Purchasing;
 using DomCoreERP.Modules.TaskManagement;
 using DomCoreERP.Repository;
 using DomCoreERP.Repository.DataSeeding;
@@ -59,6 +60,8 @@ public static class ApplicationServicesExtension
         // modules
         services.AddScoped<IAccountantModuleService, AccountantModuleService>();
         services.AddScoped<ITaskManagementModuleService, TaskManagementModuleService>();
+        services.AddScoped<IPurchasingModuleService, PurchasingModuleService>();
+        services.AddScoped<IPurchasingOrderService, PurchasingOrderService>();
 
         
 

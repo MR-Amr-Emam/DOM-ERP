@@ -28,9 +28,22 @@ public class DomCoreContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>
         base.OnModelCreating(builder);
 
         builder.ApplyConfigurationsFromAssembly(Assembly.GetExecutingAssembly());
-        // accountant modules
-        builder.ApplyConfiguration(new EmployeeConfiguration());
-        builder.ApplyConfigurationsFromAssembly(typeof(MonthlySalaryConfiguration).Assembly);
+        
+        // all modules
+        builder.ApplyConfigurationsFromAssembly(typeof(AccountantConfiguration).Assembly);
+        
+        // applying tenancy method for all tenancy entities :)
+        foreach (var entityType in builder.Model.GetEntityTypes())
+        {
+            if (typeof(ICompanyTenancy).IsAssignableFrom(entityType.ClrType))
+            {
+                var method = typeof(DomCoreContext)
+                    .GetMethod(nameof(ConfigureTenantEntity), BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .MakeGenericMethod(entityType.ClrType);
+
+                method.Invoke(this, new object[] { builder });
+            }
+        }
 
         
 
@@ -90,8 +103,19 @@ public class DomCoreContext : IdentityDbContext<User, IdentityRole<Guid>, Guid>
     public DbSet<AccountantModule> AccountantModules => Set<AccountantModule>();
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<MonthSalary> MonthSalaries => Set<MonthSalary>();
-
     public DbSet<TaskManagementModule> TaskManagementModules => Set<TaskManagementModule>();
     public DbSet<CompanyTask> CompanyTasks => Set<CompanyTask>();
     public DbSet<TaskReview> TaskReviews => Set<TaskReview>();
+    public DbSet<PurchasingModule> PurchasingModules => Set<PurchasingModule>();
+    public DbSet<PurchasingOrder> PurchasingOrders => Set<PurchasingOrder>();
+
+
+    //tenancy method
+    private void ConfigureTenantEntity<TEntity>(ModelBuilder builder)
+        where TEntity : class, ICompanyTenancy
+    {
+        builder.Entity<TEntity>().HasQueryFilter(entity =>
+            (_currentUser.IsSuperAdmin && _currentUser.ResolvedCompanyId == null)
+            || entity.CompanyId == (_currentUser.ResolvedCompanyId ?? _currentUser.CompanyId));
+    }
 }

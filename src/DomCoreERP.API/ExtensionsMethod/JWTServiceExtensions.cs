@@ -36,7 +36,7 @@ public static class JWTServiceExtensions
                     ValidateAudience = true,
                     ValidAudience = s.AudienceIP,
                     ValidateLifetime = true,
-                    ClockSkew = TimeSpan.FromHours(1),
+                    ClockSkew = TimeSpan.FromMinutes(2),
                     ValidateIssuerSigningKey = true,
                     IssuerSigningKey = new SymmetricSecurityKey(
                         Encoding.UTF8.GetBytes(s.SecretKey)),

@@ -5,20 +5,6 @@ using Microsoft.Win32;
 
 namespace DomCoreERP.Modules.TaskManagement;
 
-public interface ITaskManagementModuleService
-{
-	Task<TaskManagementModule> CreateAsync(CreateTaskManagementDto dto, CancellationToken cancellationToken = default);
-	Task<List<TaskManagementModule>> GetAllAsync(CancellationToken cancellationToken = default);
-	Task<TaskManagementDto> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
-    Task DeleteAllAsync(CancellationToken cancellationToken = default);
-	Task<List<CompanyTask>> GetAllCompanyTasksAsync(CancellationToken cancellationToken = default);
-    Task<CompanyTask> CreateCompanyTaskAsync(CreateCompanyTaskDto task, CancellationToken cancellationToken = default);
-	Task<List<TaskReview>> GetAllTaskReviewsAsync(CancellationToken cancellationToken = default);
-	Task<TaskReview> CreateTaskReviewAsync(CreateTaskReviewDto task, CancellationToken cancellationToken = default);
-	
-}
-
-[Authorize(Roles = "SuperAdmin")]
 public sealed class TaskManagementModuleService : ITaskManagementModuleService
 {
 	private readonly DomCoreContext _dbContext;
@@ -42,7 +28,7 @@ public sealed class TaskManagementModuleService : ITaskManagementModuleService
 		var module = new TaskManagementModule
 		{
             points = dto.Points,
-			companyId = company.Id,
+			CompanyId = company.Id,
 			company = company
 		};
 
@@ -68,7 +54,7 @@ public sealed class TaskManagementModuleService : ITaskManagementModuleService
 			{
 				Id = module.Id,
 				Points = module.points,
-				CompanyId = module.companyId,
+				CompanyId = module.CompanyId,
 				IsActive = module.IsActive,
 				CompanyName = module.company.Name,
 				reviews = module.TaskReviews.ToList()
@@ -101,7 +87,7 @@ public sealed class TaskManagementModuleService : ITaskManagementModuleService
 			from user in _dbContext.Users
 			where user.Id == dto.UserId
 			join module in _dbContext.TaskManagementModules
-				on user.CompanyId equals module.companyId into modules
+				on user.CompanyId equals module.CompanyId into modules
 			from module in modules.DefaultIfEmpty()
 			select new { user, module })
 			.SingleOrDefaultAsync(cancellationToken)
@@ -172,4 +158,3 @@ public sealed class TaskManagementModuleService : ITaskManagementModuleService
 
     }
 }
-
